@@ -132,6 +132,7 @@
   $('skip10').onclick = () => { for (let i = 0; i < 10; i++) skipGen(); };
   $('reset').onclick = () => restart();
   $('task').onchange = () => restart();
+  $('loud').onchange = () => { opts.hear = $('loud').checked ? 'loudest' : 'nearest'; };
   $('comms').onchange = () => { opts.comms = $('comms').checked; };
   $('clearRuns').onclick = () => { runs = []; localStorage.removeItem('nn_runs'); renderRuns(); };
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {

@@ -22,6 +22,9 @@ const rw = [];
 for (const k of Object.keys(G2).filter(k => / (honest|cohere)=/.test(k))) { const [n, c] = k.split('|'); rw.push([n.replace('tuned ', ''), c, pm(G2[k]), f(mean(C2[k]))]); }
 sections.push({ title: '3 · Reward-shaping ablations', note: 'Score is reward-independent (food − hits [+cohesion]); corr = signal↔sight correlation.', head: ['reward', 'case', 'score', 'corr'], rows: rw });
 
+const s3 = require('./stage3.json'), G3 = grp(s3, 'score'), C3 = grp(s3, 'corr');
+sections.push({ title: '4 · Can communication be made to pay? (60 runs)', note: 'Hearing mode × honest-signal reward, 6 seeds. Compare with muted: Cooperate 10.42, Scout 10.59.', head: ['setting', 'case', 'score', 'corr'],
+  rows: Object.keys(G3).sort().map(k => { const [n, c] = k.split('|'); return [n, c, pm(G3[k]), f(mean(C3[k]))]; }) });
 const L = { summary: fs.existsSync(__dirname + '/summary.txt') ? fs.readFileSync(__dirname + '/summary.txt', 'utf8') : '', defaults: JSON.parse(fs.readFileSync(__dirname + '/defaults.json', 'utf8')), sections };
 fs.writeFileSync(__dirname + '/../js/labdata.js', 'window.LABDATA = ' + JSON.stringify(L) + ';\n');
 console.log('wrote labdata'); sections.forEach(s => { console.log('\n' + s.title); s.rows.forEach(r => console.log('  ' + r.join('  |  '))); });
