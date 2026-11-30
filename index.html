@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neural Networkin — NPC Brain Lab</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><h1>Neural <b>Networkin</b></h1><span class="sub">Evolve neural-network brains for game NPCs &amp; AI — tasks, movement, and talking to each other</span><span class="sp"></span>
+<span class="sub" id="status"></span></header>
+<div class="app">
+ <div class="col">
+  <div class="card"><h3>Task</h3>
+   <select id="task"></select><div class="desc" id="taskDesc"></div>
+   <div class="row" style="margin-top:10px"><button class="pri" id="play">Pause</button><button id="skip" title="Finish this generation instantly">Skip gen ▸▸</button></div>
+   <label>Speed <span class="v" id="speedV"></span></label><input type="range" id="speed" min="1" max="60" value="4">
+  </div>
+  <div class="card"><h3>Brain architecture</h3>
+   <label>Hidden layers (comma separated)</label><input type="text" id="hidden" value="12,8">
+   <div class="chk"><input type="checkbox" id="recurrent"><span>Memory (recurrent hidden layer)</span></div>
+   <label>Population <span class="v" id="popV"></span></label><input type="range" id="pop" min="8" max="60" value="24">
+   <label>Generation length <span class="v" id="ticksV"></span></label><input type="range" id="ticks" min="300" max="3000" step="100" value="1200">
+   <button id="reset" class="pri" style="width:100%;margin-top:10px">Apply &amp; restart evolution</button>
+   <div class="hint" style="margin-top:6px">Inputs: 17 senses (rays, food, ally, signals, energy). Outputs: turn, thrust, 2 signal channels.</div>
+  </div>
+  <div class="card"><h3>Evolution &amp; communication</h3>
+   <label>Mutation rate <span class="v" id="mrV"></span></label><input type="range" id="mr" min="1" max="40" value="8">
+   <label>Mutation strength <span class="v" id="msV"></span></label><input type="range" id="ms" min="1" max="100" value="25">
+   <label>Elite fraction <span class="v" id="elV"></span></label><input type="range" id="el" min="5" max="50" value="15">
+   <div class="chk"><input type="checkbox" id="comms" checked><span>Communication channel on (ablation switch)</span></div>
+   <div class="chk"><input type="checkbox" id="rays" checked><span>Show selected agent's senses</span></div>
+  </div>
+ </div>
+ <div class="col">
+  <div class="stage"><canvas id="arena" width="900" height="600"></canvas>
+   <div class="hud" id="hud"></div>
+   <div class="legend"><span><i style="background:#5dffa0"></i>food</span><span><i style="background:#ffb347"></i>heavy food (needs 2)</span><span><i style="background:#ff465a"></i>hazard</span><span><i style="background:#b98cff"></i>signal link</span></div></div>
+  <div class="stats" id="stats"></div>
+  <div class="charts">
+   <div class="card"><h3>Fitness per generation</h3><canvas id="chFit"></canvas><div class="key"><span><i style="background:#5dffa0"></i>best</span><span><i style="background:#6ea0ff"></i>average</span><span><i style="background:#ff6b6b"></i>worst</span></div></div>
+   <div class="card"><h3>Behaviour &amp; understanding</h3><canvas id="chBeh"></canvas><div class="key"><span><i style="background:#ffb347"></i>food / agent</span><span><i style="background:#b98cff"></i>signal↔sight corr ×10</span><span><i style="background:#6ea0ff"></i>diversity ×10</span></div></div>
+  </div>
+ </div>
+ <div class="col">
+  <div class="card"><h3><span>Live brain <span id="selName" style="color:var(--tx)"></span></span><button id="follow" style="padding:2px 8px;font-size:11px">Follow best</button></h3>
+   <canvas id="net"></canvas>
+   <div class="bars" id="outs" style="margin-top:8px"></div>
+   <div class="hint" style="margin-top:6px">Click an agent in the arena to inspect its network. Green = positive activation, red = negative; blue/red lines = positive/negative weights.</div>
+  </div>
+  <div class="card"><h3>Experiments <button id="clearRuns" style="padding:2px 8px;font-size:11px">Clear</button></h3>
+   <table id="runs"><thead><tr><th>run</th><th>gens</th><th>best</th><th>food/ag</th><th>corr</th></tr></thead><tbody></tbody></table>
+   <div class="hint" style="margin-top:6px">Each restart logs the previous run. Flip the communication switch or architecture between runs to compare.</div>
+  </div>
+  <div class="card"><h3>Ship it to your game</h3>
+   <div class="tabs"><button data-t="json" class="on">Brain JSON</button><button data-t="code">Game code</button></div>
+   <textarea id="io" spellcheck="false"></textarea>
+   <div class="row" style="margin-top:6px"><button id="copy">Copy</button><button id="download">Download</button><button id="load" class="pri">Load as seed</button></div>
+   <div class="hint" style="margin-top:6px">Exports the best brain found so far. Paste JSON and “Load as seed” to continue training from a saved NPC.</div>
+  </div>
+ </div>
+</div>
+<script src="js/nn.js"></script><script src="js/sim.js"></script><script src="js/evo.js"></script><script src="js/viz.js"></script><script src="js/export.js"></script><script src="js/app.js"></script>
+</body></html>
