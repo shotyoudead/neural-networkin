@@ -24,6 +24,12 @@
       if (f.heavy) { c.strokeStyle = 'rgba(255,179,71,.35)'; c.beginPath(); c.arc(f.x, f.y, 26, 0, 7); c.stroke(); }
     }
     for (const h of world.hazards) {
+      if (h.chase) { // predator: spiky body + eyes facing travel direction
+        const ang = Math.atan2(h.vy, h.vx); c.save(); c.translate(h.x, h.y); c.rotate(ang);
+        c.beginPath(); for (let k = 0; k < 14; k++) { const a = k / 14 * 6.2832, r = k % 2 ? h.r * 0.75 : h.r * 1.15; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); } c.closePath();
+        c.fillStyle = 'rgba(190,30,60,.8)'; c.shadowColor = '#ff2a55'; c.shadowBlur = 18; c.fill(); c.shadowBlur = 0;
+        c.fillStyle = '#fff'; c.beginPath(); c.arc(7, -4, 2.4, 0, 7); c.arc(7, 4, 2.4, 0, 7); c.fill(); c.restore(); continue;
+      }
       c.beginPath(); c.arc(h.x, h.y, h.r, 0, 7); c.fillStyle = 'rgba(255,70,90,.55)'; c.shadowColor = '#ff465a'; c.shadowBlur = 16; c.fill(); c.shadowBlur = 0;
     }
     const mute = !world.opts.comms;

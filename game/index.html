@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Colony Keeper — a game run by evolved neural networks</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+ body{overflow:auto}
+ .wrap{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px;padding:12px;max-width:1500px;margin:0 auto}
+ .stage{aspect-ratio:3/2;flex:none}
+ .ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(5,8,20,.88);gap:14px;text-align:center;padding:20px;z-index:3}
+ .ov.hide{display:none}
+ .ov h2{margin:0;font-size:26px}.ov p{margin:0;color:var(--mut);max-width:560px}
+ .species{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+ .sp{width:200px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;cursor:pointer;text-align:left}
+ .sp:hover{border-color:var(--acc);background:#1a2452}.sp b{font-size:15px}.sp .s{font:11px ui-monospace,monospace;color:var(--grn);margin-top:6px}
+ .bar2{height:8px;background:#0a1027;border-radius:4px;overflow:hidden;margin-top:4px}.bar2 i{display:block;height:100%}
+ kbd{background:#1a2452;border:1px solid #2c3a7c;border-radius:4px;padding:0 5px;font:11px ui-monospace,monospace}
+ .gstats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+ #net{height:250px}
+</style></head>
+<body>
+<header><h1>Colony <b>Keeper</b></h1><span class="sub">Every colonist is an evolved neural network. Keep them alive.</span><span class="sp"></span><a href="../index.html" style="color:var(--acc)">← Neural Networkin lab</a></header>
+<div class="wrap">
+ <div>
+  <div class="stage" id="stage"><canvas id="game" width="900" height="600"></canvas><div class="hud" id="hud"></div>
+   <div class="ov" id="start"><h2>Choose your colony</h2>
+    <p>Each species was evolved headless in the lab with a different reward recipe, so their brains behave differently. Wolves hunt them; food does not regrow on its own for long.</p>
+    <div class="species" id="species"></div>
+    <p><kbd>click</kbd> drop a food seed &nbsp; <kbd>hold right-click</kbd> / <kbd>Space</kbd> lantern (repels wolves) &nbsp; <kbd>click a colonist</kbd> inspect its brain &nbsp; <kbd>P</kbd> pause</p></div>
+   <div class="ov hide" id="over"><h2 id="overTitle">Colony lost</h2><p id="overText"></p><div class="row" style="max-width:300px"><button class="pri" id="again">Play again</button></div></div>
+  </div>
+  <div class="gstats" id="gstats"></div>
+ </div>
+ <div class="col" style="overflow:visible">
+  <div class="card"><h3>Keeper</h3>
+   <label>Mana <span class="v" id="manaV"></span></label><div class="bar2"><i id="mana" style="background:#6ea0ff;width:100%"></i></div>
+   <div class="hint" style="margin-top:6px">Seed costs 12 mana. Lantern drains 28/s. Mana regenerates 9/s.</div>
+   <div class="hint" style="margin-top:6px">Every 10 food eaten, a colonist is born carrying a <b>mutated copy</b> of a parent's brain: the colony keeps evolving while you play.</div></div>
+  <div class="card"><h3><span>Inspect colonist <span id="selName" style="color:var(--tx)"></span></span></h3>
+   <canvas id="net" style="width:100%"></canvas>
+   <div class="bars" id="outs" style="margin-top:6px"></div></div>
+  <div class="card"><h3>Species</h3><div id="spInfo" class="hint">–</div></div>
+ </div>
+</div>
+<script src="../js/nn.js"></script><script src="../js/sim.js"></script><script src="../js/viz.js"></script><script src="brains.js"></script><script src="game.js"></script>
+</body></html>

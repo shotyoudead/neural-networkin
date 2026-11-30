@@ -39,6 +39,7 @@
     scout: { name: 'Scout & Signal', desc: 'Tiny vision range: NPCs barely see food, so telling allies where it is pays off.', food: 14, hazards: 0, coop: false, vision: 70, rewards: { honest: 0.004 } },
     lookoutTaught: { name: 'Lookout (taught)', desc: 'Lookout with a scripted teacher: scouts always shout a loud "a" when they see food, so blind NPCs can learn to listen and follow. Use as the first stage of a sequence, then switch to Lookout.', food: 14, hazards: 0, coop: false, lookout: true, teacher: true, rewards: { assist: 3 } },
     lookout: { name: 'Lookout (voice)', desc: 'Only 25% of NPCs can see food; the rest are blind. Scouts must call, blind NPCs must listen and follow the sound. Callers earn an assist when an ally they called reaches food.', food: 14, hazards: 0, coop: false, lookout: true, rewards: { assist: 3 } },
+    hunted: { name: 'Hunted', desc: 'Predators chase the NPCs. Collect food while fleeing; contact drains energy fast.', food: 16, hazards: 4, chase: true, coop: false, rewards: { hit: 0.1, life: 0.004 } },
     survival: { name: 'Survival', desc: 'Scarce food, many hazards, faster energy drain. Stay alive.', food: 8, hazards: 10, coop: false, decay: 1.5, rewards: { hit: 0.1, life: 0.004 } },
   };
   function rewardsFor(task, override) { return Object.assign({}, DEFAULT_REWARDS, TASKS[task].rewards || {}, override || {}); }
@@ -64,23 +65,35 @@
       this.task = TASKS[task]; this.taskId = task; this.opts = opts; this.R = rng(opts.seed);
       this.vision = this.task.vision || VISION; this.decay = this.task.decay || 1;
       this.tick = 0; this.maxTicks = opts.ticks; this.W = W; this.H = H;
-      this.agents = brains.map((b, i) => ({
-        id: i, brain: b, x: this.R() * (W - 80) + 40, y: this.R() * (H - 80) + 40, a: this.R() * 6.283, v: 0,
-        energy: 1, food: 0, hits: 0, shape: 0, wallHits: 0, cohere: 0, honest: 0, assist: 0, alive: true, life: 0,
-        voice: { p: 0.5, v: 0, f1: 0.5, f2: 0.5, b: 0 }, spec: new Float32Array(NB), hear: new Float32Array(NB), lastVoice: -999, blind: false,
-        inputs: new Float32Array(N_IN), out: new Array(N_OUT).fill(0), seesFood: 0, lastFoodD: null, nearAlly: 0,
-      }));
+      this.agents = brains.map((b, i) => this.makeAgent(b, i));
       if (this.task.lookout) { // 25% scouts (can see food); everyone else is blind. Roles are shuffled every episode.
         const idx = this.agents.map((_, k) => k); for (let k = idx.length - 1; k > 0; k--) { const j = (this.R() * (k + 1)) | 0; [idx[k], idx[j]] = [idx[j], idx[k]]; }
         idx.slice(Math.round(idx.length * 0.25)).forEach(k => { this.agents[k].blind = true; });
       }
       this.foods = []; for (let i = 0; i < this.task.food; i++) this.foods.push(this.spawnFood());
       this.hazards = []; for (let i = 0; i < this.task.hazards; i++) {
-        const a = this.R() * 6.283; this.hazards.push({ x: this.R() * W, y: this.R() * H, vx: Math.cos(a) * 1.4, vy: Math.sin(a) * 1.4, r: 16 });
+        const a = this.R() * 6.283; this.hazards.push({ x: this.R() * W, y: this.R() * H, vx: Math.cos(a) * 1.4, vy: Math.sin(a) * 1.4, r: 16, chase: !!this.task.chase });
       }
       this.stats = { signalCorr: 0, cohesion: 0, comms: 0, sx: 0, sy: 0, sxy: 0, sxx: 0, syy: 0, n: 0, cohSum: 0, cohN: 0 };
       this.symCount = Array.from({ length: 17 }, () => [0, 0]);
       this.totalFood = 0;
+    }
+    makeAgent(brain, id, x, y) {
+      return {
+        id, brain, x: x !== undefined ? x : this.R() * (W - 80) + 40, y: y !== undefined ? y : this.R() * (H - 80) + 40, a: this.R() * 6.283, v: 0,
+        energy: 1, food: 0, hits: 0, shape: 0, wallHits: 0, cohere: 0, honest: 0, assist: 0, alive: true, life: 0,
+        voice: { p: 0.5, v: 0, f1: 0.5, f2: 0.5, b: 0 }, spec: new Float32Array(NB), hear: new Float32Array(NB), lastVoice: -999, blind: false,
+        inputs: new Float32Array(N_IN), out: new Array(N_OUT).fill(0), seesFood: 0, lastFoodD: null, nearAlly: 0,
+      };
+    }
+    // live editing / game hooks
+    addAgent(brain, x, y) { brain.reset(); const a = this.makeAgent(brain, this.agents.length, x, y); this.agents.push(a); return a; }
+    addFood(x, y, heavy) { this.foods.push({ x, y, heavy: !!heavy }); }
+    addHazard(x, y, chase) { const a = this.R() * 6.283; this.hazards.push({ x, y, vx: Math.cos(a) * 1.4, vy: Math.sin(a) * 1.4, r: 16, chase: !!chase }); }
+    eraseNear(x, y) {
+      let best = null, bd = 30, list = null;
+      for (const l of [this.foods, this.hazards]) for (const o of l) { const d = Math.hypot(o.x - x, o.y - y); if (d < bd) { bd = d; best = o; list = l; } }
+      if (best) list.splice(list.indexOf(best), 1); return !!best;
     }
     get rewards() { return rewardsFor(this.taskId, this.opts.rewards); }
     spawnFood() { return { x: this.R() * (W - 60) + 30, y: this.R() * (H - 60) + 30, heavy: this.task.coop }; }
@@ -156,6 +169,10 @@
         if (ag.nearAlly) { S.cohSum += ag.nearAlly; S.cohN++; }
       }
       for (const h of this.hazards) {
+        if (h.chase) { // predators home in on the nearest living NPC (slower than a sprinting NPC, so fleeing works)
+          let t = null, bd = 300; for (const ag of this.agents) if (ag.alive) { const d = Math.hypot(ag.x - h.x, ag.y - h.y); if (d < bd) { bd = d; t = ag; } }
+          if (t) { const an = Math.atan2(t.y - h.y, t.x - h.x); h.vx += (Math.cos(an) * 1.9 - h.vx) * 0.05; h.vy += (Math.sin(an) * 1.9 - h.vy) * 0.05; }
+        }
         h.x += h.vx; h.y += h.vy;
         if (h.x < h.r || h.x > W - h.r) h.vx *= -1; if (h.y < h.r || h.y > H - h.r) h.vy *= -1;
         for (const ag of this.agents) if (ag.alive && Math.hypot(ag.x - h.x, ag.y - h.y) < h.r + RAD) { ag.energy -= 0.012; ag.hits++; }
@@ -167,7 +184,7 @@
           for (const ag of near) { ag.food++; ag.energy = Math.min(1, ag.energy + (f.heavy ? 0.5 : 0.4)); }
           // assist: allies who were calling near this food shortly before an ally got there
           for (const a of this.agents) if (a.alive && !near.includes(a) && this.tick - a.lastVoice < 90 && Math.hypot(a.x - f.x, a.y - f.y) < 160) a.assist++;
-          this.totalFood++; this.foods[i] = this.spawnFood();
+          this.totalFood++; if (this.task.respawn === false) { this.foods.splice(i, 1); i--; } else this.foods[i] = this.spawnFood();
         }
       }
       this.tick++;

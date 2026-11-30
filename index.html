@@ -2,11 +2,11 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Neural Networkin — NPC Brain Lab</title><link rel="stylesheet" href="style.css"></head>
 <body>
-<header><h1>Neural <b>Networkin</b></h1><span class="sub">Evolve neural-network brains for game NPCs &amp; AI — tasks, movement, and talking to each other</span><span class="sp"></span>
-<span class="sub" id="status"></span></header>
+<header><h1>Neural <b>Networkin</b></h1><span class="sub">Evolve neural-network brains for game NPCs &amp; AI — tasks, movement, and talking to each other</span><span class="sp"></span><a href="game/index.html" style="color:var(--grn);font-weight:600">▶ Play Colony Keeper</a></header>
 <div class="app">
  <div class="col">
   <div class="card"><h3>Case &amp; loop</h3>
+   <label>Preset</label><select id="preset"><option value="">— choose a preset —</option></select>
    <label>Mode</label><select id="mode"><option value="single">Single case</option><option value="loop">Curriculum loop (cycle cases)</option><option value="seq">Curriculum sequence (once, in order)</option><option value="mix">Random mix each generation</option></select>
    <div id="singleBox"><label>Case</label><select id="task"></select></div>
    <div id="loopBox" style="display:none"><label>Cases in the loop</label><div id="cases"></div>
@@ -44,6 +44,9 @@
   </div>
  </div>
  <div class="col">
+  <div class="toolbar" id="toolbar"><span class="hint">Sandbox tools (keys 1–6):</span>
+   <button data-tool="inspect" class="on">① Inspect</button><button data-tool="food">② Food</button><button data-tool="heavy">③ Heavy food</button><button data-tool="hazard">④ Hazard</button><button data-tool="wolf">⑤ Wolf</button><button data-tool="erase">⑥ Erase</button>
+   <button id="clearWorld" title="Remove all hazards">Clear hazards</button></div>
   <div class="stage"><canvas id="arena" width="900" height="600"></canvas>
    <div class="hud" id="hud"></div>
    <div class="legend"><span><i style="background:#5dffa0"></i>food</span><span><i style="background:#ffb347"></i>heavy food (needs 2)</span><span><i style="background:#ff465a"></i>hazard</span><span><i style="background:#b98cff"></i>sound direction</span><span><i style="background:hsl(220,18%,52%)"></i>blind</span></div></div>
@@ -59,6 +62,12 @@
    <div class="bars" id="outs" style="margin-top:8px"></div>
    <div class="hint" style="margin-top:6px">Click an agent in the arena to inspect its network. Green = positive activation, red = negative; blue/red lines = positive/negative weights.</div>
   </div>
+  <div class="card"><h3>Leaderboard <span class="hint">live fitness, click to inspect</span></h3><table id="lb"><thead><tr><th>#</th><th>fitness</th><th>food</th><th>energy</th><th>role</th></tr></thead><tbody></tbody></table></div>
+  <div class="card"><h3>Benchmark <button id="bench" style="padding:2px 8px;font-size:11px">Run on best brain</button></h3>
+   <div id="benchOut" class="hint">Tests the best brain on every case (3 episodes each, with voice on and muted). Shows how well it generalises and whether it actually uses its voice.</div></div>
+  <div class="card"><h3>Brain library</h3>
+   <div class="row"><input type="text" id="libName" placeholder="name this brain"><button id="libSave" class="pri" style="flex:none">Save best</button></div>
+   <div id="lib" style="margin-top:8px"></div></div>
   <div class="card"><h3>Voice lab <label class="chk" style="margin:0;font-size:11px"><input type="checkbox" id="hearVoice"><span>🔊 hear selected NPC</span></label></h3>
    <div class="hint" style="margin:0 0 4px">Vowel space (all NPCs, recent sounds). Letter = vowel, colour = pitch (warm low → cool high).</div>
    <canvas id="vowel" style="width:100%;height:150px;display:block"></canvas>
@@ -73,7 +82,7 @@
   <div class="card"><h3>Ship it to your game</h3>
    <div class="tabs"><button data-t="json" class="on">Brain JSON</button><button data-t="code">Game code</button></div>
    <textarea id="io" spellcheck="false"></textarea>
-   <div class="row" style="margin-top:6px"><button id="copy">Copy</button><button id="download">Download</button><button id="load" class="pri">Load as seed</button></div>
+   <div class="row" style="margin-top:6px"><button id="csv">History CSV</button><button id="copy">Copy</button><button id="download">Download</button><button id="load" class="pri">Load as seed</button></div>
    <div class="hint" style="margin-top:6px">Exports the best brain found so far. Paste JSON and “Load as seed” to continue training from a saved NPC.</div>
   </div>
  </div>

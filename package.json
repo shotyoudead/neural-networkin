@@ -1,0 +1,11 @@
+{
+  "name": "neural-networkin",
+  "version": "2.0.0",
+  "description": "Evolve neural-network brains for game NPCs: lab, headless experiments, and an example game.",
+  "scripts": {
+    "test": "node --test tests/unit/*.test.js",
+    "e2e": "node tests/e2e.js",
+    "lab:game-brains": "node lab/train_game_brains.js 100"
+  },
+  "license": "MIT"
+}

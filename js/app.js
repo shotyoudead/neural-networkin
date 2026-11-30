@@ -128,13 +128,18 @@
     Viz.drawNetwork($('net'), sel && sel.brain);
     $('hud').textContent = `gen ${evo.gen} · tick ${world.tick}/${world.maxTicks} · ${Sim.TASKS[world.taskId].name}`;
     voiceTick(); Viz.drawVowelSpace($('vowel'), vpoints); Viz.drawVoiceTrace($('trace'), vhist);
-    if (frame++ % 8 === 0) { renderStats(); renderOuts(); }
+    if (frame++ % 8 === 0) { renderStats(); renderOuts(); renderLeaderboard(); }
     requestAnimationFrame(loop);
   }
   function skipGen() { const g0 = evo.gen; let guard = 0; while (evo.gen === g0 && guard++ < 50) { while (!world.done) world.step(); endEpisode(); } }
 
   $('arena').addEventListener('click', e => {
     const r = e.target.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * world.W, y = (e.clientY - r.top) / r.height * world.H;
+    if (tool === 'food') return world.addFood(x, y, false);
+    if (tool === 'heavy') return world.addFood(x, y, true);
+    if (tool === 'hazard') return world.addHazard(x, y, false);
+    if (tool === 'wolf') return world.addHazard(x, y, true);
+    if (tool === 'erase') return world.eraseNear(x, y);
     let b = null, bd = 1e9; for (const a of world.agents) { const d = Math.hypot(a.x - x, a.y - y); if (d < bd) { bd = d; b = a; } }
     if (b && bd < 40) { sel = b; follow = false; }
   });
@@ -158,6 +163,88 @@
     catch (e) { alert('Paste Brain JSON exported from this version (23 inputs / 7 outputs) to load it as a seed.'); }
   };
 
+
+  // ================= sandbox tools =================
+  let tool = 'inspect';
+  function setTool(t) { tool = t; document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t)); $('arena').style.cursor = t === 'inspect' ? 'crosshair' : 'copy'; }
+  document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+  $('clearWorld').onclick = () => { world.hazards.length = 0; };
+  window.addEventListener('keydown', e => {
+    if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+    const k = e.key; if (k >= '1' && k <= '6') setTool(['inspect', 'food', 'heavy', 'hazard', 'wolf', 'erase'][k - 1]);
+    else if (k === ' ') { e.preventDefault(); $('play').click(); } else if (k === 'n' || k === 'N') skipGen();
+  });
+
+  // ================= presets =================
+  const PRESETS = {
+    quick: ['Quick start: Forage', { mode: 'single', task: 'forage' }],
+    pack: ['Cooperative pack (Cooperate)', { mode: 'single', task: 'coop' }],
+    wolves: ['Survive the wolves (Hunted)', { mode: 'single', task: 'hunted', rewards: { hit: 0.2, life: 0.006 } }],
+    swarm: ['Swarm (Flock, cohesion reward)', { mode: 'single', task: 'flock', rewards: { cohere: 0.04 } }],
+    voice: ['Voice bootstrap (taught → free Lookout)', { mode: 'seq', cases: ['lookoutTaught', 'lookout'], every: 40, quiet: true }],
+    curr: ['Generalist curriculum (loop 5 cases)', { mode: 'loop', cases: ['forage', 'evade', 'coop', 'flock', 'hunted'], every: 4 }],
+  };
+  Object.entries(PRESETS).forEach(([k, v]) => $('preset').add(new Option(v[0], k)));
+  $('preset').onchange = () => {
+    const p = PRESETS[$('preset').value]; if (!p) return; const o = p[1];
+    $('mode').value = o.mode; $('singleBox').style.display = o.mode === 'single' ? '' : 'none'; $('loopBox').style.display = o.mode === 'single' ? 'none' : '';
+    if (o.task) $('task').value = o.task;
+    if (o.cases) { document.querySelectorAll('[data-case]').forEach(c => { c.checked = o.cases.includes(c.dataset.case); }); setSlider('every', o.every); }
+    $('quiet').checked = !!o.quiet; $('customRw').checked = !!o.rewards;
+    if (o.rewards) document.querySelectorAll('[data-rw]').forEach(el => { if (o.rewards[el.dataset.rw] !== undefined) el.value = o.rewards[el.dataset.rw]; });
+    restart();
+    if (o.rewards) { $('customRw').checked = true; document.querySelectorAll('[data-rw]').forEach(el => { if (o.rewards[el.dataset.rw] !== undefined) el.value = o.rewards[el.dataset.rw]; }); syncRewards(); }
+    $('preset').value = '';
+  };
+
+  // ================= leaderboard =================
+  function renderLeaderboard() {
+    const rows = world.agents.map(a => [a, world.fitnessOf(a)]).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    $('lb').querySelector('tbody').innerHTML = rows.map(([a, f]) => `<tr class="clk ${a === sel ? 'sel' : ''}" data-id="${a.id}"><td>#${a.id}${a.alive ? '' : ' ☠'}</td><td>${f.toFixed(1)}</td><td>${a.food}</td><td>${(a.energy * 100).toFixed(0)}%</td><td>${a.blind ? 'blind' : world.task.lookout ? 'scout' : '–'}</td></tr>`).join('');
+  }
+  $('lb').addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; sel = world.agents[+tr.dataset.id]; follow = false; });
+
+  // ================= brain library =================
+  let lib = []; try { lib = JSON.parse(localStorage.getItem('nn_lib_v2') || '[]'); } catch (e) { lib = []; }
+  function saveLib() { try { localStorage.setItem('nn_lib_v2', JSON.stringify(lib)); } catch (e) { alert('Library full — delete some brains.'); } }
+  function renderLib() {
+    $('lib').innerHTML = lib.map((b, i) => `<div class="lib-row"><b title="${b.task} · ${b.date}">${b.name}</b><span class="hint">${b.fit.toFixed(0)}</span><button data-a="seed" data-i="${i}">Seed</button><button data-a="dl" data-i="${i}">⬇</button><button data-a="del" data-i="${i}">✕</button></div>`).join('') || '<div class="hint">Nothing saved yet. Save the best brain of a run to reuse or export it later.</div>';
+  }
+  $('libSave').onclick = () => {
+    const b = evo.best || (best() && best().brain); if (!b) return;
+    lib.push({ name: $('libName').value.trim() || `brain ${lib.length + 1}`, date: new Date().toISOString().slice(0, 10), task: Sim.TASKS[world.taskId].name, fit: evo.bestFit > -1e9 ? evo.bestFit : 0, brain: b.toJSON() });
+    $('libName').value = ''; saveLib(); renderLib();
+  };
+  $('lib').addEventListener('click', e => {
+    const bt = e.target.closest('button'); if (!bt) return; const i = +bt.dataset.i, b = lib[i];
+    if (bt.dataset.a === 'del') { lib.splice(i, 1); saveLib(); renderLib(); }
+    else if (bt.dataset.a === 'seed') { try { restart(b.brain); } catch (err) { alert('That brain has a different shape and cannot seed this engine version.'); } }
+    else if (bt.dataset.a === 'dl') download(JSON.stringify(b.brain), b.name.replace(/\W+/g, '_') + '.json');
+  });
+  function download(text, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; a.click(); }
+
+  // ================= benchmark =================
+  let benching = false;
+  $('bench').onclick = async () => {
+    const bj = (evo.best || (best() && best().brain)); if (!bj || benching) return; benching = true; const json = bj.toJSON(), out = $('benchOut'), rows = [];
+    const cases = Object.keys(Sim.TASKS), n = Math.max(8, cfg.pop);
+    for (let ci = 0; ci < cases.length; ci++) {
+      out.textContent = `Benchmarking ${Sim.TASKS[cases[ci]].name} (${ci + 1}/${cases.length})…`; await new Promise(r => setTimeout(r, 10));
+      const run = comms => { let sc = 0, sv = 0; for (let s = 0; s < 3; s++) { const bs = Array.from({ length: n }, () => G.Brain.fromJSON(json));
+        const r = Sim.runEpisode(bs, cases[ci], { comms, ticks: opts.ticks, seed: 70000 + s * 17 + ci }); sc += r.summary.score / 3; sv += r.summary.survival / 3; } return [sc, sv]; };
+      const [on, sv] = run(true), [off] = run(false); rows.push({ c: cases[ci], on, off, sv });
+    }
+    const mx = Math.max(...rows.map(r => Math.max(r.on, r.off)), 1);
+    out.innerHTML = `<table><thead><tr><th>case</th><th>score</th><th></th><th>muted</th><th>Δ voice</th><th>alive</th></tr></thead><tbody>${rows.map(r => `<tr><td>${Sim.TASKS[r.c].name}</td><td>${r.on.toFixed(1)}</td><td><span class="hm" style="width:${60 * Math.max(0, r.on) / mx}px;background:#5dffa0"></span></td><td>${r.off.toFixed(1)}</td><td style="color:${r.on - r.off >= 0 ? '#5dffa0' : '#ff6b6b'}">${(r.on - r.off >= 0 ? '+' : '') + (r.on - r.off).toFixed(1)}</td><td>${(r.sv * 100).toFixed(0)}%</td></tr>`).join('')}</tbody></table>`;
+    benching = false;
+  };
+
+  // ================= CSV =================
+  $('csv').onclick = () => {
+    const h = evo.history; if (!h.length) return; const keys = ['gen', 'tag', 'best', 'avg', 'worst', 'score', 'food', 'hits', 'survival', 'info', 'vocab', 'signalCorr', 'cohesion', 'comms', 'div', 'str'];
+    download(keys.join(',') + '\n' + h.map(r => keys.map(k => typeof r[k] === 'number' ? +r[k].toFixed(4) : (r[k] ?? '')).join(',')).join('\n'), 'neural-networkin-history.csv');
+  };
+
   G.__setDefaults = d => { // applied by lab-derived defaults
     $('hidden').value = d.hidden.join(','); $('recurrent').checked = !!d.recurrent; $('quiet').checked = !!d.quiet; cfg.quiet = !!d.quiet; setSlider('pop', d.pop);
     setSlider('mr', Math.round(d.mutRate * 100)); setSlider('ms', Math.round(d.mutStr * 100)); setSlider('el', Math.round(d.elite * 100));
@@ -165,6 +252,6 @@
     setSlider('decay', Math.round(d.decay * 100)); $('adaptive').checked = !!d.adaptive; cfg.adaptive = !!d.adaptive;
   };
   if (G.LABDATA && G.LABDATA.defaults) G.__setDefaults(G.LABDATA.defaults);
-  renderFindings(); restart(); loop();
+  renderFindings(); renderLib(); restart(); loop();
   G.__nn = { get evo() { return evo; }, get world() { return world; }, skipGen };
 })(window);
