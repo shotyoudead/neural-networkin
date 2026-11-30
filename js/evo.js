@@ -9,10 +9,10 @@
     constructor(cfg) { this.cfg = Object.assign({}, DEFAULTS, cfg); this.reset(); }
     reset() {
       const c = this.cfg; this.gen = 0; this.history = []; this.best = null; this.bestFit = -Infinity; this.str = c.mutStr; this.prevBest = -Infinity;
-      this.pop = Array.from({ length: c.pop }, () => new Brain(17, c.hidden, 4, c.recurrent));
+      this.pop = Array.from({ length: c.pop }, () => new Brain(G.Sim.N_IN, c.hidden, G.Sim.N_OUT, c.recurrent));
     }
     seed(brainJson) {
-      const b = Brain.fromJSON(brainJson); this.cfg.hidden = b.hidden; this.cfg.recurrent = b.recurrent;
+      const b = Brain.fromJSON(brainJson); if (b.nIn !== G.Sim.N_IN || b.nOut !== G.Sim.N_OUT) throw new Error('brain shape mismatch'); this.cfg.hidden = b.hidden; this.cfg.recurrent = b.recurrent;
       this.pop = Array.from({ length: this.cfg.pop }, (_, i) => { const c = b.clone(); if (i) this.mutate(c.genome, 0.2, 0.3); return c; });
     }
     mutate(g, rate, strength) { for (let i = 0; i < g.length; i++) if (Math.random() < rate) g[i] += gauss() * strength; }
@@ -40,7 +40,7 @@
         if (Math.random() < 0.9) for (let i = 0; i < child.genome.length; i++) if (Math.random() < c.xover) child.genome[i] = b.genome[i];
         this.mutate(child.genome, c.mutRate, this.str); next.push(child);
       }
-      while (next.length < n) next.push(new Brain(17, c.hidden, 4, c.recurrent));
+      while (next.length < n) next.push(new Brain(G.Sim.N_IN, c.hidden, G.Sim.N_OUT, c.recurrent));
       this.pop = next; this.gen++;
     }
   }
@@ -59,7 +59,7 @@
     for (let e = 0; e < E; e++) {
       const r = G.Sim.runEpisode(evo.pop, task, Object.assign({}, opts, { seed: evo.gen * 7919 + e * 104729 + 13 }));
       r.fits.forEach((f, i) => fits[i] += f / E);
-      for (const k of ['food', 'hits', 'signalCorr', 'cohesion', 'comms', 'score', 'survival']) sum[k] = (sum[k] || 0) + r.summary[k] / E;
+      for (const k of ['food', 'hits', 'signalCorr', 'cohesion', 'comms', 'score', 'survival', 'info', 'vocab']) sum[k] = (sum[k] || 0) + r.summary[k] / E;
     }
     evo.advance(fits, sum, task);
     return sum;

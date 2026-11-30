@@ -53,7 +53,7 @@
     if (!evo || !evo.history.length) return;
     const h = evo.history, last = h.slice(-5), avg = k => last.reduce((a, b) => a + b[k], 0) / last.length, p = plan();
     const name = p.mode === 'single' ? Sim.TASKS[p.cases[0]].name : (p.mode === 'loop' ? 'Loop(' : 'Mix(') + p.cases.length + ')';
-    runs.push({ label: `${name} [${cfg.hidden}]${cfg.recurrent ? 'R' : ''}${opts.comms ? '' : ' mute'}${opts.rewards ? ' rw*' : ''}`, gens: h.length, best: evo.bestFit, score: avg('score'), corr: avg('signalCorr') });
+    runs.push({ label: `${name} [${cfg.hidden}]${cfg.recurrent ? 'R' : ''}${opts.comms ? '' : ' mute'}${opts.rewards ? ' rw*' : ''}`, gens: h.length, best: evo.bestFit, score: avg('score'), corr: avg('info') });
     runs = runs.slice(-12); localStorage.setItem('nn_runs', JSON.stringify(runs));
   }
   function restart(seedJson) {
@@ -74,7 +74,7 @@
     const S = world.summarize(), n = world.agents.length, E = cfg.episodes;
     accFits = accFits || new Array(n).fill(0); accSum = accSum || {};
     world.agents.forEach((a, i) => accFits[i] += world.fitnessOf(a) / E);
-    for (const k of ['food', 'hits', 'signalCorr', 'cohesion', 'comms', 'score', 'survival']) accSum[k] = (accSum[k] || 0) + S[k] / E;
+    for (const k of ['food', 'hits', 'signalCorr', 'cohesion', 'comms', 'score', 'survival', 'info', 'vocab']) accSum[k] = (accSum[k] || 0) + S[k] / E;
     ep++;
     if (ep >= E) { evo.advance(accFits, accSum, world.taskId); ep = 0; accFits = null; accSum = null; refreshExport(); }
     newWorld();
@@ -98,11 +98,11 @@
     const live = Math.max(...world.agents.map(a => world.fitnessOf(a)));
     const cards = [['Generation', evo.gen, `tick ${world.tick}/${world.maxTicks}` + (cfg.episodes > 1 ? ` · ep ${ep + 1}/${cfg.episodes}` : '')], ['Case', Sim.TASKS[world.taskId].name, plan().mode],
       ['Best ever', evo.bestFit > -1e9 ? evo.bestFit.toFixed(1) : '–', 'fitness'], ['This gen (live)', live.toFixed(1), `${alive}/${world.agents.length} alive`],
-      ['Case score', l ? l.score.toFixed(2) : '–', 'food − hits (+cohesion)'], ['Signal↔sight', l ? l.signalCorr.toFixed(2) : '–', 'corr signal A vs seeing food'],
-      ['Cohesion', l ? l.cohesion.toFixed(0) + 'px' : '–', 'avg dist to nearest ally'], ['Mutation σ', evo.str.toFixed(3), `hits/agent ${l ? l.hits.toFixed(1) : '–'}`]];
+      ['Case score', l ? l.score.toFixed(2) : '–', 'food − hits (+cohesion)'], ['Voice info', l ? l.info.toFixed(2) + ' bit' : '–', 'what voice tells about "I see food"'],
+      ['Cohesion', l ? l.cohesion.toFixed(0) + 'px' : '–', 'avg dist to nearest ally'], ['Vocabulary', l ? l.vocab.toFixed(2) + ' bit' : '–', `phoneme entropy · σ ${evo.str.toFixed(2)}`]];
     $('stats').innerHTML = cards.map(c => `<div class="stat"><div class="k">${c[0]}</div><div class="n" style="${String(c[1]).length > 8 ? 'font-size:14px;line-height:25px' : ''}">${c[1]}</div><div class="h">${c[2]}</div></div>`).join('');
     Viz.drawChart($('chFit'), [{ data: h.map(x => x.best), color: '#5dffa0' }, { data: h.map(x => x.avg), color: '#6ea0ff' }, { data: h.map(x => x.worst), color: '#ff6b6b' }]);
-    Viz.drawChart($('chBeh'), [{ data: h.map(x => x.score), color: '#ffb347' }, { data: h.map(x => x.signalCorr * 10), color: '#b98cff' }, { data: h.map(x => x.div * 10), color: '#6ea0ff' }]);
+    Viz.drawChart($('chBeh'), [{ data: h.map(x => x.score), color: '#ffb347' }, { data: h.map(x => x.info * 10), color: '#b98cff' }, { data: h.map(x => x.vocab), color: '#6ea0ff' }]);
   }
   function renderOuts() {
     if (!sel) return;
@@ -110,12 +110,24 @@
     $('outs').innerHTML = Sim.OUTPUT_NAMES.map((n, i) => { const v = sel.out[i] || 0, w = Math.abs(v) * 50;
       return `<span>${n}</span><div class="bar"><b style="left:${v < 0 ? 50 - w : 50}%;width:${w}%;background:${v >= 0 ? '#5dffa0' : '#ff6b6b'}"></b></div><span>${v.toFixed(2)}</span>`; }).join(''); }
 
+  // ---- voice lab state
+  let synth = null, vhist = [], vhistFor = null, vpoints = [];
+  $('hearVoice').onchange = () => { if ($('hearVoice').checked) { try { synth = synth || new G.VoiceSynth(); synth.resume(); } catch (e) { $('hearVoice').checked = false; alert('Audio not available in this browser.'); } } else if (synth) synth.silence(); };
+  function voiceTick() {
+    if (sel !== vhistFor) { vhist = []; vhistFor = sel; }
+    if (sel) { vhist.push(Object.assign({}, sel.voice)); if (vhist.length > 240) vhist.shift(); }
+    if (frame % 2 === 0) for (const a of world.agents) if (a.alive && a.voice.v > 0.25) vpoints.push({ p: a.voice.p, v: a.voice.v, f1: a.voice.f1, f2: a.voice.f2, age: 1 });
+    vpoints.forEach(q => q.age -= 0.012); vpoints = vpoints.filter(q => q.age > 0); if (vpoints.length > 700) vpoints.splice(0, vpoints.length - 700);
+    if (synth && $('hearVoice').checked && sel && sel.alive && !paused) synth.set(sel.voice); else if (synth) synth.silence();
+  }
+
   function loop() {
     if (!paused) for (let i = 0; i < speed; i++) { world.step(); if (world.done) { endEpisode(); break; } }
     if (follow || !sel) sel = best();
     Viz.drawArena($('arena'), world, sel, $('rays').checked);
     Viz.drawNetwork($('net'), sel && sel.brain);
     $('hud').textContent = `gen ${evo.gen} · tick ${world.tick}/${world.maxTicks} · ${Sim.TASKS[world.taskId].name}`;
+    voiceTick(); Viz.drawVowelSpace($('vowel'), vpoints); Viz.drawVoiceTrace($('trace'), vhist);
     if (frame++ % 8 === 0) { renderStats(); renderOuts(); }
     requestAnimationFrame(loop);
   }
@@ -132,7 +144,6 @@
   $('skip10').onclick = () => { for (let i = 0; i < 10; i++) skipGen(); };
   $('reset').onclick = () => restart();
   $('task').onchange = () => restart();
-  $('loud').onchange = () => { opts.hear = $('loud').checked ? 'loudest' : 'nearest'; };
   $('comms').onchange = () => { opts.comms = $('comms').checked; };
   $('clearRuns').onclick = () => { runs = []; localStorage.removeItem('nn_runs'); renderRuns(); };
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
@@ -144,7 +155,7 @@
   };
   $('load').onclick = () => {
     try { const j = JSON.parse($('io').value); if (!j.weights || !j.nIn) throw 0; restart(j); }
-    catch (e) { alert('Paste Brain JSON (from the “Brain JSON” tab) to load it as a seed.'); }
+    catch (e) { alert('Paste Brain JSON exported from this version (23 inputs / 7 outputs) to load it as a seed.'); }
   };
 
   G.__setDefaults = d => { // applied by lab-derived defaults

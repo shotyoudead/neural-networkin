@@ -26,7 +26,7 @@
    <label>Population <span class="v" id="popV"></span></label><input type="range" id="pop" min="8" max="60" value="24">
    <label>Generation length <span class="v" id="ticksV"></span></label><input type="range" id="ticks" min="300" max="3000" step="100" value="1200">
    <button id="reset" class="pri" style="width:100%;margin-top:10px">Apply &amp; restart evolution</button>
-   <div class="hint" style="margin-top:6px">Inputs: 17 senses (rays, food, ally, signals, energy). Outputs: turn, thrust, 2 signal channels.</div>
+   <div class="hint" style="margin-top:6px">Inputs: 23 senses (rays, food, ally, 6-band ear, sound direction, energy). Outputs: turn, thrust + 5 voice controls (pitch, volume, F1, F2, breath).</div>
   </div>
   <div class="card"><h3>Evolution &amp; communication</h3>
    <label>Mutation rate <span class="v" id="mrV"></span></label><input type="range" id="mr" min="1" max="40" value="8">
@@ -38,19 +38,18 @@
    <label>Random immigrants <span class="v" id="immV"></span></label><input type="range" id="imm" min="0" max="40" value="0">
    <label>Mutation decay / gen <span class="v" id="decayV"></span></label><input type="range" id="decay" min="90" max="100" value="100">
    <div class="chk"><input type="checkbox" id="adaptive"><span>Adaptive mutation strength</span></div>
-   <div class="chk"><input type="checkbox" id="comms" checked><span>Communication channel on (ablation switch)</span></div>
-   <div class="chk"><input type="checkbox" id="loud"><span>Hear loudest ally (instead of nearest)</span></div>
+   <div class="chk"><input type="checkbox" id="comms" checked><span>Voice channel on (ears connected; ablation switch)</span></div>
    <div class="chk"><input type="checkbox" id="rays" checked><span>Show selected agent's senses</span></div>
   </div>
  </div>
  <div class="col">
   <div class="stage"><canvas id="arena" width="900" height="600"></canvas>
    <div class="hud" id="hud"></div>
-   <div class="legend"><span><i style="background:#5dffa0"></i>food</span><span><i style="background:#ffb347"></i>heavy food (needs 2)</span><span><i style="background:#ff465a"></i>hazard</span><span><i style="background:#b98cff"></i>signal link</span></div></div>
+   <div class="legend"><span><i style="background:#5dffa0"></i>food</span><span><i style="background:#ffb347"></i>heavy food (needs 2)</span><span><i style="background:#ff465a"></i>hazard</span><span><i style="background:#b98cff"></i>sound direction</span><span><i style="background:hsl(220,18%,52%)"></i>blind</span></div></div>
   <div class="stats" id="stats"></div>
   <div class="charts">
    <div class="card"><h3>Fitness per generation</h3><canvas id="chFit"></canvas><div class="key"><span><i style="background:#5dffa0"></i>best</span><span><i style="background:#6ea0ff"></i>average</span><span><i style="background:#ff6b6b"></i>worst</span></div></div>
-   <div class="card"><h3>Behaviour &amp; understanding</h3><canvas id="chBeh"></canvas><div class="key"><span><i style="background:#ffb347"></i>case score</span><span><i style="background:#b98cff"></i>signal↔sight corr ×10</span><span><i style="background:#6ea0ff"></i>diversity ×10</span></div></div>
+   <div class="card"><h3>Behaviour &amp; understanding</h3><canvas id="chBeh"></canvas><div class="key"><span><i style="background:#ffb347"></i>case score</span><span><i style="background:#b98cff"></i>voice info (bits) ×10</span><span><i style="background:#6ea0ff"></i>vocabulary (bits)</span></div></div>
   </div>
  </div>
  <div class="col">
@@ -58,6 +57,12 @@
    <canvas id="net"></canvas>
    <div class="bars" id="outs" style="margin-top:8px"></div>
    <div class="hint" style="margin-top:6px">Click an agent in the arena to inspect its network. Green = positive activation, red = negative; blue/red lines = positive/negative weights.</div>
+  </div>
+  <div class="card"><h3>Voice lab <label class="chk" style="margin:0;font-size:11px"><input type="checkbox" id="hearVoice"><span>🔊 hear selected NPC</span></label></h3>
+   <div class="hint" style="margin:0 0 4px">Vowel space (all NPCs, recent sounds). Letter = vowel, colour = pitch (warm low → cool high).</div>
+   <canvas id="vowel" style="width:100%;height:150px;display:block"></canvas>
+   <div class="hint" style="margin:8px 0 4px">Selected NPC: <span style="color:#ffc878">pitch</span> · <span style="color:#6ea0ff">F1</span> · <span style="color:#5dffa0">F2</span> · volume (bars, coloured by vowel)</div>
+   <canvas id="trace" style="width:100%;height:80px;display:block"></canvas>
   </div>
   <div class="card"><h3>Experiments <button id="clearRuns" style="padding:2px 8px;font-size:11px">Clear</button></h3>
    <table id="runs"><thead><tr><th>run</th><th>gens</th><th>best</th><th>food/ag</th><th>corr</th></tr></thead><tbody></tbody></table>
@@ -72,5 +77,5 @@
   </div>
  </div>
 </div>
-<script src="js/nn.js"></script><script src="js/sim.js"></script><script src="js/evo.js"></script><script src="js/viz.js"></script><script src="js/export.js"></script><script src="js/labdata.js"></script><script src="js/app.js"></script>
+<script src="js/nn.js"></script><script src="js/sim.js"></script><script src="js/evo.js"></script><script src="js/viz.js"></script><script src="js/export.js"></script><script src="js/audio.js"></script><script src="js/labdata.js"></script><script src="js/app.js"></script>
 </body></html>
