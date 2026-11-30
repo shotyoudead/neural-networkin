@@ -2,7 +2,7 @@
 const { chromium } = require('playwright'), path = require('path'), assert = require('node:assert/strict');
 const root = path.join(__dirname, '..'), lab = 'file://' + path.join(root, 'index.html'), game = 'file://' + path.join(root, 'game', 'index.html');
 let passed = 0, failed = 0;
-async function t(name, fn) { try { await fn(); passed++; console.log('  ok   ' + name); } catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + String(e.message).split('\n')[0]); } }
+async function t(name, fn) { try { await fn(); passed++; console.log('  ok   ' + name); } catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + String(e.message).split('\n')[0] + (e.actual !== undefined ? ` (actual ${JSON.stringify(e.actual)}, expected ${JSON.stringify(e.expected)})` : '')); } }
 const slide = (p, id, v) => p.evaluate(([id, v]) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input')); }, [id, v]);
 
 (async () => {

@@ -170,7 +170,7 @@
   document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
   $('clearWorld').onclick = () => { world.hazards.length = 0; };
   window.addEventListener('keydown', e => {
-    if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+    const ae = document.activeElement; if (ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || (ae.tagName === 'INPUT' && (ae.type === 'text' || ae.type === 'number')))) return;
     const k = e.key; if (k >= '1' && k <= '6') setTool(['inspect', 'food', 'heavy', 'hazard', 'wolf', 'erase'][k - 1]);
     else if (k === ' ') { e.preventDefault(); $('play').click(); } else if (k === 'n' || k === 'N') skipGen();
   });
