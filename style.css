@@ -42,3 +42,7 @@ table{width:100%;border-collapse:collapse;font-size:11px;font-family:ui-monospac
 .lib-row button{padding:2px 7px;font-size:11px}
 .hm{display:inline-block;height:9px;border-radius:2px;vertical-align:middle}
 tr.sel td{background:rgba(110,160,255,.15)}tr.clk{cursor:pointer}
+
+header .hsp{flex:1}
+.topnav{display:flex;gap:6px}.topnav a.nav{color:var(--tx);text-decoration:none;border:1px solid var(--line);border-radius:6px;padding:4px 10px;font-size:12px;background:#10183a}
+.topnav a.nav:hover{border-color:var(--acc)}.topnav a.nav.on{background:#2b55d6;border-color:#4a76ff;color:#fff}
