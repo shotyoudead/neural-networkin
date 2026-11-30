@@ -125,6 +125,7 @@
     first(key, text, kind) { if (!this.firsts[key]) { this.firsts[key] = this.year; this.log(text, kind || 'first'); } }
     tileAt(x, y) { return clamp(Math.round(y), 0, H - 1) * W + clamp(Math.round(x), 0, W - 1); }
     story(p, text) { p.story.push(`Y${Math.floor(this.year)}: ${text}`); if (p.story.length > 14) p.story.splice(1, 1); }
+    placeBuilding(type, x, y, tier) { const i = this.tileAt(x, y), b = { id: this.buildings.length, x: i % W, y: (i / W) | 0, type, tier, occ: 0, used: 0, owner: 0, born: this.tick }; this.buildings.push(b); this.bGrid[i] = b.id; this.built++; this.tally('built'); return b; }
     buildAt(p, type, tier) {
       const i = this.tileAt(p.x, p.y), b = { id: this.buildings.length, x: i % W, y: (i / W) | 0, type, tier, occ: 0, used: 0, owner: p.id, born: this.tick };
       this.buildings.push(b); this.bGrid[i] = b.id; this.built++; p.builtN++; this.tally('built'); return b;
@@ -238,6 +239,11 @@
           for (let dy = -2; dy <= 2 && p.home < 0; dy++) for (let dx = -2; dx <= 2; dx++) { const x = px + dx, y = py + dy; if (x < 0 || y < 0 || x >= W || y >= H) continue; const b = this.bGrid[y * W + x];
             if (b >= 0) { const B = this.buildings[b]; if (B.type === 'house' && B.occ < CAP[B.tier]) { p.home = b; B.occ++; break; } } } }
         if (p.home < 0 && p.hunger < 0.75 && (this.tick + p.id) % 5 === 0) kGain += this.tryBuild(p, era) * p.tr.int;                    // nesting instinct
+        if (p.job !== 'police' && p.act !== A.rest && (this.tick + p.id) % 3 === 0) {                                              // impulses: desperation theft and rage, driven by personality and mood
+          if (p.hunger > 0.85 && p.f < 0.5 && p.pers.honest < 0.5 && this.R() < 0.15 * (0.5 + p.pers.greed)) this.steal(p, grid);
+          else if (p.anger > 0.75 && p.pers.aggr > 0.55 && this.R() < 0.1) this.attack(p, grid);
+        }
+        if ((this.tick + p.id) % 3 === 0 && this.duty(p, grid)) continue;                                                       // public duty: police arrest, doctors treat, the sick seek hospitals
         if (p.hunger > 0.8 && p.f >= 1) { p.f -= 1; p.hunger = Math.max(0, p.hunger - 0.35); this.eaten++; p.eatenN++; }               // starving reflex
         if (p.energy <= 0.02 || p.fatigue > 0.92) { p.act = A.rest; p.energy = Math.min(1, p.energy + 0.02); p.fatigue = Math.max(0, p.fatigue - 0.08); if (p.fatigue > 0.95) p.health -= 0.0004; continue; }   // collapse into sleep
         if ((this.tick + p.id) % 3 === 0) {
@@ -287,6 +293,15 @@
       p.joy += (joyT - p.joy) * 0.06; p.stress += (stT - p.stress) * 0.08;
       p.anger = clamp(p.anger + (p.hunger > 0.7 && p.stress > 0.55 ? 0.01 * ps.aggr : 0) - 0.004, 0, 1);
       p.mood = p.grief > 0 ? 'Grieving' : p.anger > 0.55 ? 'Angry' : p.fatigue > 0.75 ? 'Exhausted' : p.stress > 0.65 ? 'Stressed' : p.sick > 0.4 || p.injury > 0.4 ? 'Hurting' : p.joy > 0.72 ? 'Joyful' : p.joy < 0.3 ? 'Sad' : (friends === 0 && ps.social > 0.65 && p.joy < 0.55) ? 'Lonely' : 'Content';
+    }
+    // duties that come with a job (or with being ill) are habits, not whims: returns true when the person spent this turn on them
+    duty(p, grid) {
+      const toward = (o, sp) => { const dx = o.x - p.x, dy = o.y - p.y, d = Math.hypot(dx, dy) || 1; this.moveTo(p, dx / d * sp, dy / d * sp); return d; };
+      if (p.job === 'police') { const c = this.nearest(p, grid, q => q.alive && q.wanted > 0 && !q.jail, 8); if (c) { if (toward(c, 0.4) < 1.9) this.arrest(p, grid); return true; } }
+      else if (p.job === 'doctor') { const c = this.nearest(p, grid, q => q.alive && (q.sick > 0.2 || q.injury > 0.2), 8); if (c) { if (toward(c, 0.36) < 2.3) this.treat(p, grid); return true; } }
+      if ((p.sick > 0.4 || p.injury > 0.5) && this.buildings.length) { let best = null, bd = 100; for (const b of this.buildings) if (b.type === 'hospital') { const d = (b.x - p.x) ** 2 + (b.y - p.y) ** 2; if (d < bd) { bd = d; best = b; } }
+        if (best) { if (toward(best, 0.34) < 1.9) this.heal(p); return true; } }
+      return false;
     }
     childStep(p, grid) {
       const par = (p.mother && p.mother.alive) ? p.mother : (p.father && p.father.alive) ? p.father : this.nearest(p, grid, o => o.alive && o.ageT > 14 * YEAR, 8);

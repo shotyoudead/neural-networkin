@@ -131,7 +131,10 @@ const slide = (p, id, v) => p.evaluate(([id, v]) => { const e = document.getElem
     assert.ok((await wp.textContent('#pPers')).includes('bravery')); assert.ok((await wp.textContent('#pLex')).includes('greet'));
   });
   await t('night falls: light is 0 at midnight and full at noon', async () => { const r = await wp.evaluate(() => { const w = __world.S.world; return { night: w.lightAt(0), day: w.lightAt(12) }; }); assert.equal(r.night, 0); assert.ok(r.day > 0.9); });
-  await t('new world resets time and history', async () => { await wp.click('#newWorld'); assert.equal(await wp.evaluate(() => __world.S.world.tick), 0); });
+  await t('new world resets time and history', async () => {
+    await wp.click('#play'); await wp.click('#newWorld');                                  // pause first so the animation loop cannot advance a tick before we look
+    assert.equal(await wp.evaluate(() => __world.S.world.tick), 0); assert.equal(await wp.evaluate(() => __world.S.world.stats.length), 1); await wp.click('#play');
+  });
   await wp.screenshot({ path: path.join(root, 'docs', 'world.png') }).catch(() => {});
 
   await t('no console or page errors anywhere', async () => assert.deepEqual(errs, []));

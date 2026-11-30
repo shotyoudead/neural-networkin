@@ -124,3 +124,38 @@ test('long run: a civilisation advances through inventions, builds institutions,
   assert.ok(days.some(d => d.inv.length) && days.some(d => d.newEra)); assert.ok(w.count('market') >= 1 || !w.can.market); assert.ok(w.roadCount > 0 && w.infra && w.infra.overall > 10);
   const deaths = Object.values(w.deaths).reduce((a, b) => a + b, 0); assert.ok(w.births >= 0 && deaths >= 0 && w.people.length > 20); assert.ok(w.stats.length > 100);
 });
+
+// ---- public works, impulses and duties (the parts of society that the cloned brains do not do themselves)
+test('public works: the treasury raises civic buildings once the invention exists, and not before', () => {
+  const w = mk(40); w.treasury = 500; w.publicWorks(); assert.equal(w.count('hospital') + w.count('school') + w.count('market') + w.count('police'), 0, 'nothing is invented yet');
+  w.can.hospital = true; w.treasury = 30; w.publicWorks(); assert.equal(w.count('hospital'), 0, 'too poor'); w.treasury = 100; w.publicWorks(); assert.equal(w.count('hospital'), 1); assert.ok(w.treasury <= 40);
+  assert.ok(w.events.some(e => /hospital/.test(e.text))); w.publicWorks(); assert.equal(w.count('hospital'), 1, 'one hospital is enough for 40 people');
+  w.can.market = w.can.school = w.can.police = true; w.treasury = 1000; w.publicWorks(); assert.ok(w.count('market') === 1 && w.count('school') === 1 && w.count('police') === 1); const b = w.buildings.find(x => x.type === 'police'); assert.ok(w.terrain[b.y * Civ.W + b.x] >= Civ.T.SAND);
+});
+test('treasury accrues from the first civic invention and public jobs are paid', () => {
+  const w = mk(6); w.can.school = true; const t = w.people[0]; t.job = 'teacher'; w.produced.f = 100; w.dailyEcon(); assert.ok(w.treasury > 5 || t.coin > 0); const c0 = t.coin; w.dailyEcon(); assert.ok(t.coin >= c0);
+});
+test('market trips: people near a market trade during the day; people far away do not', () => {
+  const w = mk(6); w.can.market = true; const l = land(w), [a, b] = w.people; put(a, l.x, l.y); put(b, 70, 45); w.buildAt(a, 'market', 2); a.f = 12; b.f = 12; a.coin = b.coin = 0; w.R = () => 0.1; w.marketTrips();
+  assert.ok(a.coin > 0 && a.f < 12, 'nearby seller sold'); assert.equal(b.coin, 0); assert.ok(a.cnt.trade > 0 && w.trades > 0);
+});
+test('impulses: desperate dishonest people steal; rage can turn violent; police never steal', () => {
+  const w = mk(4), [a, v, , cop] = w.people; [a, v, cop].forEach(p => put(p, 30, 20)); a.hunger = 0.95; a.f = 0; a.pers.honest = 0.1; a.pers.greed = 0.9; v.f = 6; v.hunger = 0; cop.job = 'police'; cop.hunger = 0.95; cop.f = 0; cop.pers.honest = 0.1;
+  w.tick = 30 - (a.id % 3); w.R = () => 0; const t0 = w.thefts; const g = gridOf(w); w.steal(a, g); assert.ok(w.thefts > t0 && w.crimes >= 1 && a.wanted > 0);
+  const w2 = mk(3), [x, y] = w2.people; [x, y].forEach(p => put(p, 30, 20)); x.anger = 0.95; x.pers.aggr = 0.9; w2.bond(x, y, -0.8); w2.tick = 30 - (x.id % 3); w2.R = () => 0; w2.step(); assert.ok(y.health < 1 || y.injury > 0, 'the enraged person lashed out');
+});
+test('duties: police chase and arrest, doctors treat, the sick walk to hospital and are healed', () => {
+  const w = mk(8); w.era = 3; const cop = w.people[0], crook = w.people[1], doc = w.people[2], pat = w.people[3], sick = w.people[4]; cop.job = 'police'; doc.job = 'doctor';
+  put(cop, 30, 20); put(crook, 34, 20); crook.wanted = 500; w.R = () => 0; let g = gridOf(w); const d0 = Math.abs(cop.x - crook.x); assert.equal(w.duty(cop, g), true); assert.ok(Math.abs(cop.x - crook.x) < d0, 'officer closes in');
+  put(cop, 33.5, 20); g = gridOf(w); w.duty(cop, g); assert.ok(crook.jail > 0 && w.arrests === 1, 'arrest made');
+  put(doc, 10, 10); put(pat, 12, 10); pat.sick = 0.8; g = gridOf(w); const s0 = pat.sick; for (let i = 0; i < 6; i++) { w.duty(doc, g); } assert.ok(pat.sick < s0, 'doctor treats the patient');
+  w.can.hospital = true; const h = w.placeBuilding('hospital', 50, 30, 3); put(sick, 54, 30); sick.sick = 0.7; g = gridOf(w); const dist0 = Math.hypot(sick.x - h.x, sick.y - h.y); w.duty(sick, g); assert.ok(Math.hypot(sick.x - h.x, sick.y - h.y) < dist0, 'sick person heads for the hospital');
+  put(sick, 50.5, 30); const before = sick.sick; w.staffed = 1; w.duty(sick, gridOf(w)); assert.ok(sick.sick < before, 'and is cared for on arrival'); assert.ok(w.hospitalVisits >= 1);
+  const healthy = w.people[5]; assert.equal(w.duty(healthy, gridOf(w)), false, 'healthy civilians have no duty');
+});
+test('civilisation with neural-network-style (non-oracle) brains still gets institutions via public works', { timeout: 120000 }, () => {
+  // brains that only forage/walk/talk/rest (like the cloned founders): institutions must not depend on the brain
+  const makeBrain = () => { const OB = OracleBrain; const real = new OB(); return { genome: new Float32Array(8), acts: [], reset() {}, clone: makeBrain, forward(i) { const o = real.forward(i), out = new Float32Array(Civ.N_OUT).fill(-0.7); let best = 0, bv = -9; for (const a of [A.move, A.forage, A.rest, A.talk, A.eat, A.mate, A.share, A.chop]) if (o[2 + a] > bv) { bv = o[2 + a]; best = a; } out[0] = o[0]; out[1] = o[1]; out[2 + best] = 0.8; return out; } }; };
+  const w = new Civ.World({ seed: 9, brains: Array.from({ length: 36 }, makeBrain) }); for (let t = 0; t < Civ.YEAR * 130; t++) w.step();
+  assert.ok(w.people.length > 100, 'population ' + w.people.length); assert.ok(w.count('school') + w.count('market') + w.count('hospital') >= 2, 'public works built civic buildings'); assert.ok(w.invSet.has('currency'));
+});
