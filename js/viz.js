@@ -103,7 +103,8 @@
     track('p', 'rgba(255,200,120,.95)', 6, h * 0.5); track('f1', 'rgba(110,160,255,.9)', 6, h * 0.5); track('f2', 'rgba(93,255,160,.9)', 6, h * 0.5);
   }
 
-  function drawNetwork(canvas, brain) {
+  function drawNetwork(canvas, brain, names) {
+    const INN = (names && names.in) || Sim.INPUT_NAMES, OUTN = (names && names.out) || Sim.OUTPUT_NAMES;
     const { c, w, h } = fit(canvas); c.clearRect(0, 0, w, h);
     if (!brain) return;
     const sizes = brain.sizes, acts = brain.acts, L = sizes.length, padX = 70, padR = 62, padY = 12;
@@ -126,8 +127,8 @@
       c.beginPath(); c.arc(p.x, p.y, r, 0, 7);
       c.fillStyle = v >= 0 ? `rgba(93,255,160,${0.15 + v * 0.85})` : `rgba(255,107,107,${0.15 - v * 0.85})`; c.fill();
       c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 1; c.stroke();
-      if (l === 0 && i < Sim.INPUT_NAMES.length) { c.fillStyle = '#8b97c4'; c.textAlign = 'right'; c.fillText(Sim.INPUT_NAMES[i], p.x - r - 4, p.y); }
-      if (l === sizes.length - 1) { c.fillStyle = '#cfd6ff'; c.textAlign = 'left'; c.fillText(Sim.OUTPUT_NAMES[i], p.x + r + 4, p.y); }
+      if (l === 0 && i < INN.length) { c.fillStyle = '#8b97c4'; c.textAlign = 'right'; c.fillText(INN[i], p.x - r - 4, p.y); }
+      if (l === sizes.length - 1) { c.fillStyle = '#cfd6ff'; c.textAlign = 'left'; c.fillText(OUTN[i], p.x + r + 4, p.y); }
     }
   }
 
@@ -144,7 +145,7 @@
       const y = pt + (h - pt - pb) * i / 4, v = hi - (hi - lo) * i / 4;
       c.beginPath(); c.moveTo(pl, y); c.lineTo(w - pr, y); c.stroke(); c.fillText(Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1), pl - 4, y + 3);
     }
-    c.textAlign = 'center'; c.fillText('generation →', (w + pl) / 2, h - 3);
+    c.textAlign = 'center'; c.fillText((opts.xlabel || 'generation') + ' →', (w + pl) / 2, h - 3);
     for (const s of series) {
       c.strokeStyle = s.color; c.lineWidth = 1.8; c.beginPath();
       s.data.forEach((v, i) => { const x = pl + (w - pl - pr) * (n > 1 ? i / (n - 1) : 0.5), y = pt + (h - pt - pb) * (1 - (v - lo) / (hi - lo)); i ? c.lineTo(x, y) : c.moveTo(x, y); });

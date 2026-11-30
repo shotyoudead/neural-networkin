@@ -8,15 +8,15 @@
   class Evolution {
     constructor(cfg) { this.cfg = Object.assign({}, DEFAULTS, cfg); this.reset(); }
     newBrain() { // 'quiet' start: volume and breath biased low so NPCs don't begin as random noise-makers
-      const c = this.cfg, b = new Brain(G.Sim.N_IN, c.hidden, G.Sim.N_OUT, c.recurrent);
-      if (c.quiet) { b.setOutputBias(3, -1.4); b.setOutputBias(6, -1); } return b;
+      const c = this.cfg, b = new Brain(c.nIn || G.Sim.N_IN, c.hidden, c.nOut || G.Sim.N_OUT, c.recurrent);
+      if (c.quiet && !c.nIn) { b.setOutputBias(3, -1.4); b.setOutputBias(6, -1); } return b;
     }
     reset() {
       const c = this.cfg; this.gen = 0; this.history = []; this.best = null; this.bestFit = -Infinity; this.str = c.mutStr; this.prevBest = -Infinity;
       this.pop = Array.from({ length: c.pop }, () => this.newBrain());
     }
     seed(brainJson) {
-      const b = Brain.fromJSON(brainJson); if (b.nIn !== G.Sim.N_IN || b.nOut !== G.Sim.N_OUT) throw new Error('brain shape mismatch'); this.cfg.hidden = b.hidden; this.cfg.recurrent = b.recurrent;
+      const b = Brain.fromJSON(brainJson); if (b.nIn !== (this.cfg.nIn || G.Sim.N_IN) || b.nOut !== (this.cfg.nOut || G.Sim.N_OUT)) throw new Error('brain shape mismatch'); this.cfg.hidden = b.hidden; this.cfg.recurrent = b.recurrent;
       this.pop = Array.from({ length: this.cfg.pop }, (_, i) => { const c = b.clone(); if (i) this.mutate(c.genome, 0.2, 0.3); return c; });
     }
     mutate(g, rate, strength) { for (let i = 0; i < g.length; i++) if (Math.random() < rate) g[i] += gauss() * strength; }

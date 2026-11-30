@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Living World — civilisation evolved by neural networks</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+ .wrap{display:grid;grid-template-columns:270px minmax(0,1fr) 400px;gap:12px;padding:12px;height:calc(100% - 49px)}
+ .stage{aspect-ratio:960/624;flex:none}
+ .era{display:flex;gap:4px;margin-top:6px}.era i{flex:1;height:6px;border-radius:3px;background:#1a2452}.era i.on{background:var(--grn)}.era i.cur{background:var(--org)}
+ #log{max-height:210px;overflow:auto;font-size:12px}#log div{padding:2px 0;border-bottom:1px solid var(--line)}
+ #log .era{color:var(--org);font-weight:600;display:block;margin:0}#log .first{color:var(--grn)}#log .bad{color:var(--red)}#log .pop{color:var(--acc)}
+ .bar2{height:7px;background:#0a1027;border-radius:4px;overflow:hidden}.bar2 i{display:block;height:100%}
+ .kv{display:grid;grid-template-columns:90px 1fr 44px;gap:3px 8px;align-items:center;font:11px ui-monospace,monospace;color:var(--mut)}
+ #net{height:420px}
+ .banner{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;background:rgba(5,8,20,.8);z-index:3;font-size:20px}
+</style></head>
+<body>
+<header><h1>Living <b>World</b></h1><span class="sub">People with evolving neural-network brains build a civilisation, from the Stone Age on</span><span class="sp"></span><a href="../index.html" style="color:var(--acc)">← Lab</a> &nbsp; <a href="../game/index.html" style="color:var(--grn)">Colony Keeper</a></header>
+<div class="wrap">
+ <div class="col">
+  <div class="card"><h3>Time</h3>
+   <div class="row"><button class="pri" id="play">Pause</button><button id="newWorld">New world</button></div>
+   <label>Speed <span class="v" id="speedV"></span></label><input type="range" id="speed" min="0" max="8" value="3">
+   <label>Seed <span class="v" id="seedV"></span></label><input type="range" id="seed" min="1" max="99" value="7">
+   <div class="hint" id="rate" style="margin-top:6px"></div></div>
+  <div class="card"><h3>Gods <span class="hint">pick a power, click the map</span></h3>
+   <div class="toolbar" style="flex-direction:column;align-items:stretch" id="tools">
+    <button data-tool="inspect" class="on">Inspect person</button><button data-tool="bloom">Bless land (food bloom)</button><button data-tool="plague">Send plague</button><button data-tool="meteor">Meteor strike</button></div>
+   <div class="row" style="margin-top:8px"><button id="drought">Drought</button><button id="migrants">+10 migrants</button></div></div>
+  <div class="card"><h3>Map layer</h3><select id="layer"><option value="terrain">Terrain &amp; resources</option><option value="density">Population density</option><option value="homes">Housing</option></select>
+   <div class="hint" style="margin-top:8px">Blue = men, pink = women, white = children. Tents → huts → houses → towers as knowledge grows.</div></div>
+  <div class="card"><h3>How it works</h3><div class="hint">Every person has a neural network (40 senses → 13 outputs) that chooses each action: walk, forage, chop, mine, eat, rest, build, farm, mate, share, teach. Founders were pre-trained headless by neuroevolution; after that there is no fitness function — only natural selection. Children inherit crossed-over, mutated brains and traits; <b>teaching</b> spreads brain weights culturally. Collective knowledge unlocks eras.</div></div>
+ </div>
+ <div class="col">
+  <div class="stage" id="stage"><canvas id="map" width="960" height="624"></canvas><div class="hud" id="hud"></div><div class="banner" id="banner"><div id="bannerText">Humanity is extinct</div><button class="pri" id="again">New world</button></div></div>
+  <div class="card" style="padding:10px"><div style="display:flex;justify-content:space-between;align-items:baseline"><b id="eraName" style="font-size:18px"></b><span class="hint" id="eraDesc"></span></div>
+   <div class="era" id="eraBar"></div><div class="hint" id="eraProg" style="margin-top:4px"></div></div>
+  <div class="stats" id="stats"></div>
+  <div class="charts" style="grid-template-columns:1fr 1fr 1fr">
+   <div class="card"><h3>Population &amp; housing</h3><canvas id="chPop"></canvas><div class="key"><span><i style="background:#6ea0ff"></i>people</span><span><i style="background:#ffb347"></i>houses</span><span><i style="background:#5dffa0"></i>farms</span></div></div>
+   <div class="card"><h3>Evolution of traits</h3><canvas id="chTr"></canvas><div class="key"><span><i style="background:#b98cff"></i>intelligence</span><span><i style="background:#ff6b6b"></i>strength</span><span><i style="background:#5dffa0"></i>hardiness</span><span><i style="background:#ffb347"></i>fertility</span></div></div>
+   <div class="card"><h3>Knowledge &amp; lifespan</h3><canvas id="chK"></canvas><div class="key"><span><i style="background:#ffb347"></i>log₁₀ knowledge</span><span><i style="background:#6ea0ff"></i>avg age ÷ 10</span><span><i style="background:#5dffa0"></i>generation ÷ 10</span></div></div>
+  </div>
+  <div class="charts" style="grid-template-columns:1fr 1fr 1fr">
+   <div class="card"><h3>Society</h3><canvas id="chSoc"></canvas><div class="key"><span><i style="background:#ff6b6b"></i>wanted</span><span><i style="background:#8b97c4"></i>jailed</span><span><i style="background:#5dffa0"></i>sick</span><span><i style="background:#ffb347"></i>partnered %</span></div></div>
+   <div class="card"><h3>Mood of the people</h3><canvas id="chMood"></canvas><div class="key"><span><i style="background:#5dffa0"></i>joy</span><span><i style="background:#ffb347"></i>stress</span><span><i style="background:#ff6b6b"></i>anger</span></div></div>
+   <div class="card"><h3>Personality drift (evolution)</h3><canvas id="chPers"></canvas><div class="key"><span><i style="background:#6ea0ff"></i>brave</span><span><i style="background:#5dffa0"></i>social</span><span><i style="background:#ffb347"></i>greed</span><span><i style="background:#ff6b6b"></i>aggr</span><span><i style="background:#b98cff"></i>honest</span><span><i style="background:#ffffff"></i>curious</span></div></div>
+  </div>
+ </div>
+ <div class="col">
+  <div class="card"><h3>Chronicle</h3><div id="log"></div></div>
+  <div class="card"><h3><span>Person <span id="pName" style="color:var(--tx)">(click someone)</span></span><span id="pMood" class="hint"></span></h3>
+   <div class="kv" id="pInfo"></div>
+   <div class="hint" style="margin:10px 0 4px">Personality (inherited)</div><div class="kv" id="pPers"></div>
+   <div class="hint" style="margin:10px 0 4px">Decision <span id="pAct" style="color:var(--tx)"></span></div><div id="pDec" style="font-size:12px"></div>
+   <div class="hint" style="margin:10px 0 4px">Relationships</div><div id="pRel" style="font-size:12px"></div>
+   <div class="hint" style="margin:10px 0 4px">Life story</div><div id="pStory" style="font-size:12px;max-height:150px;overflow:auto"></div>
+   <canvas id="net" style="width:100%;margin-top:8px"></canvas><div class="bars" id="outs" style="margin-top:6px;grid-template-columns:70px 1fr 40px"></div></div>
+  <div class="card"><h3>Obituaries</h3><div id="obits" style="font-size:12px;max-height:200px;overflow:auto"></div></div>
+  <div class="card"><h3>Risk of everyday choices <span class="hint" id="riskEra"></span></h3><div id="risks" style="font-size:11.5px;line-height:1.5"></div><div class="hint" style="margin-top:6px">These are the exact odds the simulation rolls for an average, healthy person right now. Strength, hardiness, health, era and hospitals change them.</div></div>
+ </div>
+</div>
+<script src="../js/nn.js"></script><script src="../js/sim.js"></script><script src="../js/viz.js"></script><script src="../js/civ.js"></script><script src="founders.js"></script><script src="world.js"></script>
+</body></html>
