@@ -1,15 +1,49 @@
 (function (G) {
-  const { Sim, Evolution, Viz, Brain } = G, $ = id => document.getElementById(id);
-  const cfg = { task: 'forage', hidden: [12, 8], recurrent: false, pop: 24, ticks: 1200, mutRate: 0.08, mutStr: 0.25, elite: 0.15 };
-  const opts = { comms: true, seed: 1, ticks: cfg.ticks };
+  const { Sim, Evolution, Evo, Viz } = G, $ = id => document.getElementById(id);
+  const cfg = Object.assign({}, Evo.DEFAULTS);
+  const opts = { comms: true, seed: 1, ticks: 1200, rewards: undefined };
   let evo, world, sel = null, follow = true, paused = false, speed = 4, tab = 'json', frame = 0, runs = [];
+  let ep = 0, accFits = null, accSum = null;
   try { runs = JSON.parse(localStorage.getItem('nn_runs') || '[]'); } catch (e) { runs = []; }
 
-  Object.entries(Sim.TASKS).forEach(([k, t]) => $('task').add(new Option(t.name, k)));
-  const sliders = [['speed', 'speedV', v => { speed = +v; return v + '×'; }], ['pop', 'popV', v => v], ['ticks', 'ticksV', v => v + ' ticks'],
-    ['mr', 'mrV', v => { cfg.mutRate = v / 100; return v + '%'; }], ['ms', 'msV', v => { cfg.mutStr = v / 100; return (v / 100).toFixed(2); }],
-    ['el', 'elV', v => { cfg.elite = v / 100; return v + '%'; }]];
+  Object.entries(Sim.TASKS).forEach(([k, t]) => {
+    $('task').add(new Option(t.name, k));
+    $('cases').insertAdjacentHTML('beforeend', `<label class="chk" style="margin:3px 0"><input type="checkbox" data-case="${k}" ${['forage', 'coop', 'evade'].includes(k) ? 'checked' : ''}><span>${t.name}</span></label>`);
+  });
+  // ---- live parameter sliders (write straight into the evolution config)
+  const sliders = [
+    ['speed', 'speedV', v => { speed = +v; return v + '×'; }], ['pop', 'popV', v => v], ['ticks', 'ticksV', v => v + ' ticks'],
+    ['mr', 'mrV', v => { cfg.mutRate = v / 100; return v + '%'; }], ['ms', 'msV', v => { cfg.mutStr = v / 100; if (evo) evo.str = v / 100; return (v / 100).toFixed(2); }],
+    ['el', 'elV', v => { cfg.elite = v / 100; return v + '%'; }], ['every', 'everyV', v => v + ' gens'],
+    ['episodes', 'epV', v => { cfg.episodes = +v; return v; }], ['tourn', 'tournV', v => { cfg.tourn = +v; return v; }],
+    ['xover', 'xoverV', v => { cfg.xover = v / 100; return v + '%'; }], ['imm', 'immV', v => { cfg.immigrants = v / 100; return v + '%'; }],
+    ['decay', 'decayV', v => { cfg.decay = v / 100; return v >= 100 ? 'off' : (v / 100).toFixed(2); }]];
+  function setSlider(i, val) { $(i).value = val; $(i).dispatchEvent(new Event('input')); }
   sliders.forEach(([i, o, f]) => { const upd = () => { $(o).textContent = f($(i).value); }; $(i).addEventListener('input', upd); upd(); });
+  $('adaptive').onchange = () => { cfg.adaptive = $('adaptive').checked; };
+
+  // ---- reward editor
+  const rwRows = Object.entries(Sim.REWARD_INFO).map(([k, [label, min, max, step]]) =>
+    `<label>${label} <span class="v" id="rw_${k}V"></span></label><input type="range" data-rw="${k}" min="${min}" max="${max}" step="${step}">`).join('');
+  $('rewards').innerHTML = rwRows;
+  function rewardValues() { const o = {}; document.querySelectorAll('[data-rw]').forEach(el => o[el.dataset.rw] = +el.value); return o; }
+  function syncRewards() {
+    const custom = $('customRw').checked, task = world ? world.taskId : plan().cases[0], d = Sim.rewardsFor(task);
+    document.querySelectorAll('[data-rw]').forEach(el => { if (!custom) el.value = d[el.dataset.rw]; el.disabled = !custom; $('rw_' + el.dataset.rw + 'V').textContent = (+el.value).toString(); });
+    opts.rewards = custom ? rewardValues() : undefined; $('rwState').textContent = custom ? 'custom' : 'case defaults';
+  }
+  document.querySelectorAll('[data-rw]').forEach(el => el.addEventListener('input', syncRewards));
+  $('customRw').onchange = syncRewards;
+
+  // ---- plan (single / loop / mix)
+  function plan() {
+    const mode = $('mode').value;
+    if (mode === 'single') return { mode, cases: [$('task').value], every: 1 };
+    const cases = [...document.querySelectorAll('[data-case]')].filter(c => c.checked).map(c => c.dataset.case);
+    return { mode, cases: cases.length ? cases : ['forage'], every: +$('every').value };
+  }
+  $('mode').onchange = () => { const m = $('mode').value; $('singleBox').style.display = m === 'single' ? '' : 'none'; $('loopBox').style.display = m === 'single' ? 'none' : ''; restart(); };
+  document.querySelectorAll('[data-case]').forEach(c => c.onchange = () => { if (world && world.tick === 0) newWorld(); });
 
   function parseHidden() {
     const h = $('hidden').value.split(',').map(s => parseInt(s, 10)).filter(n => n >= 1 && n <= 32).slice(0, 3);
@@ -17,26 +51,33 @@
   }
   function logRun() {
     if (!evo || !evo.history.length) return;
-    const h = evo.history, last = h.slice(-5), avg = k => last.reduce((a, b) => a + b[k], 0) / last.length;
-    runs.push({ label: `${Sim.TASKS[cfg.task].name} [${cfg.hidden}]${cfg.recurrent ? 'R' : ''}${opts.comms ? '' : ' mute'}`, gens: h.length, best: evo.bestFit, food: avg('food'), corr: avg('corr') });
+    const h = evo.history, last = h.slice(-5), avg = k => last.reduce((a, b) => a + b[k], 0) / last.length, p = plan();
+    const name = p.mode === 'single' ? Sim.TASKS[p.cases[0]].name : (p.mode === 'loop' ? 'Loop(' : 'Mix(') + p.cases.length + ')';
+    runs.push({ label: `${name} [${cfg.hidden}]${cfg.recurrent ? 'R' : ''}${opts.comms ? '' : ' mute'}${opts.rewards ? ' rw*' : ''}`, gens: h.length, best: evo.bestFit, score: avg('score'), corr: avg('signalCorr') });
     runs = runs.slice(-12); localStorage.setItem('nn_runs', JSON.stringify(runs));
   }
   function restart(seedJson) {
     logRun();
-    cfg.task = $('task').value; cfg.hidden = parseHidden(); cfg.recurrent = $('recurrent').checked;
-    cfg.pop = +$('pop').value; cfg.ticks = +$('ticks').value; $('hidden').value = cfg.hidden.join(',');
-    evo = new Evolution(cfg); if (seedJson) { evo.seed(seedJson); $('hidden').value = cfg.hidden.join(','); $('recurrent').checked = cfg.recurrent; }
-    newWorld(); renderRuns(); refreshExport();
+    cfg.hidden = parseHidden(); cfg.recurrent = $('recurrent').checked; cfg.pop = +$('pop').value; opts.ticks = +$('ticks').value; $('hidden').value = cfg.hidden.join(',');
+    evo = new Evolution(cfg); evo.cfg = cfg; evo.str = cfg.mutStr;
+    if (seedJson) { evo.seed(seedJson); $('hidden').value = cfg.hidden.join(','); $('recurrent').checked = cfg.recurrent; }
+    ep = 0; accFits = null; accSum = null; newWorld(); renderRuns(); refreshExport();
   }
   function newWorld() {
-    opts.seed = evo.gen * 7919 + 13; opts.ticks = cfg.ticks;
+    const task = Evo.caseFor(plan(), evo.gen);
+    opts.seed = evo.gen * 7919 + ep * 104729 + 13;
     evo.pop.forEach(b => b.reset());
-    world = new Sim.World(cfg.task, evo.pop, opts); sel = null; $('taskDesc').textContent = Sim.TASKS[cfg.task].desc;
+    world = new Sim.World(task, evo.pop, opts); sel = null;
+    $('taskDesc').textContent = Sim.TASKS[task].desc; syncRewards();
   }
-  function endGen() {
-    const S = world.summarize(), n = world.agents.length, fits = world.agents.map(a => world.fitnessOf(a));
-    evo.advance(fits, { food: world.agents.reduce((a, b) => a + b.food, 0) / n, hits: world.agents.reduce((a, b) => a + b.hits, 0) / n, signalCorr: S.signalCorr, cohesion: S.cohesion, comms: S.comms });
-    newWorld(); refreshExport();
+  function endEpisode() {
+    const S = world.summarize(), n = world.agents.length, E = cfg.episodes;
+    accFits = accFits || new Array(n).fill(0); accSum = accSum || {};
+    world.agents.forEach((a, i) => accFits[i] += world.fitnessOf(a) / E);
+    for (const k of ['food', 'hits', 'signalCorr', 'cohesion', 'comms', 'score', 'survival']) accSum[k] = (accSum[k] || 0) + S[k] / E;
+    ep++;
+    if (ep >= E) { evo.advance(accFits, accSum, world.taskId); ep = 0; accFits = null; accSum = null; refreshExport(); }
+    newWorld();
   }
   function best() { return world.agents.reduce((b, a) => (!b || world.fitnessOf(a) > world.fitnessOf(b) ? a : b), null); }
 
@@ -45,46 +86,50 @@
     $('io').value = tab === 'json' ? JSON.stringify(b.toJSON()) : G.makeGameCode(b);
   }
   function renderRuns() {
-    $('runs').querySelector('tbody').innerHTML = runs.map((r, i) => `<tr><td>${i + 1}. ${r.label}</td><td>${r.gens}</td><td>${r.best.toFixed(0)}</td><td>${r.food.toFixed(1)}</td><td>${r.corr.toFixed(2)}</td></tr>`).join('') || '<tr><td colspan="5" style="color:var(--mut)">No finished runs yet</td></tr>';
+    $('runs').querySelector('tbody').innerHTML = runs.map((r, i) => `<tr><td>${i + 1}. ${r.label}</td><td>${r.gens}</td><td>${r.best.toFixed(0)}</td><td>${(r.score ?? r.food ?? 0).toFixed(1)}</td><td>${r.corr.toFixed(2)}</td></tr>`).join('') || '<tr><td colspan="5" style="color:var(--mut)">No finished runs yet</td></tr>';
+  }
+  function renderFindings() {
+    const L = G.LABDATA; if (!L) return;
+    $('findings').innerHTML = `<div style="margin-bottom:6px">${L.summary}</div>` + L.sections.map(s => `<div style="margin:8px 0 3px;color:var(--tx);font-weight:600">${s.title}</div><div style="margin-bottom:3px">${s.note || ''}</div>
+      <table><thead><tr>${s.head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${s.rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`).join('');
   }
   function renderStats() {
     const h = evo.history, l = h[h.length - 1], alive = world.agents.filter(a => a.alive).length;
     const live = Math.max(...world.agents.map(a => world.fitnessOf(a)));
-    const cards = [['Generation', evo.gen, `tick ${world.tick}/${world.maxTicks}`], ['Best ever', evo.bestFit > -1e9 ? evo.bestFit.toFixed(1) : '–', 'fitness'],
-      ['This gen (live)', live.toFixed(1), `${alive}/${world.agents.length} alive`], ['Food / agent', l ? l.food.toFixed(1) : '–', 'last gen'],
-      ['Signal↔sight', l ? l.corr.toFixed(2) : '–', 'corr of signal A with seeing food'], ['Cohesion', l ? l.cohesion.toFixed(0) + 'px' : '–', 'avg dist to nearest ally'],
-      ['Hits / agent', l ? l.hits.toFixed(1) : '–', 'hazard contacts'], ['Signals heard', l ? l.comms : '–', 'strong signals received']];
-    $('stats').innerHTML = cards.map(c => `<div class="stat"><div class="k">${c[0]}</div><div class="n">${c[1]}</div><div class="h">${c[2]}</div></div>`).join('');
+    const cards = [['Generation', evo.gen, `tick ${world.tick}/${world.maxTicks}` + (cfg.episodes > 1 ? ` · ep ${ep + 1}/${cfg.episodes}` : '')], ['Case', Sim.TASKS[world.taskId].name, plan().mode],
+      ['Best ever', evo.bestFit > -1e9 ? evo.bestFit.toFixed(1) : '–', 'fitness'], ['This gen (live)', live.toFixed(1), `${alive}/${world.agents.length} alive`],
+      ['Case score', l ? l.score.toFixed(2) : '–', 'food − hits (+cohesion)'], ['Signal↔sight', l ? l.signalCorr.toFixed(2) : '–', 'corr signal A vs seeing food'],
+      ['Cohesion', l ? l.cohesion.toFixed(0) + 'px' : '–', 'avg dist to nearest ally'], ['Mutation σ', evo.str.toFixed(3), `hits/agent ${l ? l.hits.toFixed(1) : '–'}`]];
+    $('stats').innerHTML = cards.map(c => `<div class="stat"><div class="k">${c[0]}</div><div class="n" style="${String(c[1]).length > 8 ? 'font-size:14px;line-height:25px' : ''}">${c[1]}</div><div class="h">${c[2]}</div></div>`).join('');
     Viz.drawChart($('chFit'), [{ data: h.map(x => x.best), color: '#5dffa0' }, { data: h.map(x => x.avg), color: '#6ea0ff' }, { data: h.map(x => x.worst), color: '#ff6b6b' }]);
-    Viz.drawChart($('chBeh'), [{ data: h.map(x => x.food), color: '#ffb347' }, { data: h.map(x => x.corr * 10), color: '#b98cff' }, { data: h.map(x => x.div * 10), color: '#6ea0ff' }]);
+    Viz.drawChart($('chBeh'), [{ data: h.map(x => x.score), color: '#ffb347' }, { data: h.map(x => x.signalCorr * 10), color: '#b98cff' }, { data: h.map(x => x.div * 10), color: '#6ea0ff' }]);
   }
   function renderOuts() {
     if (!sel) return;
     $('selName').textContent = '#' + sel.id + (sel.alive ? '' : ' (dead)');
     $('outs').innerHTML = Sim.OUTPUT_NAMES.map((n, i) => { const v = sel.out[i] || 0, w = Math.abs(v) * 50;
-      return `<span>${n}</span><div class="bar"><b style="left:${v < 0 ? 50 - w : 50}%;width:${w}%;background:${v >= 0 ? '#5dffa0' : '#ff6b6b'}"></b></div><span>${v.toFixed(2)}</span>`; }).join('');
-  }
+      return `<span>${n}</span><div class="bar"><b style="left:${v < 0 ? 50 - w : 50}%;width:${w}%;background:${v >= 0 ? '#5dffa0' : '#ff6b6b'}"></b></div><span>${v.toFixed(2)}</span>`; }).join(''); }
 
   function loop() {
-    if (!paused) {
-      for (let i = 0; i < speed; i++) { world.step(); if (world.done) { endGen(); break; } }
-    }
+    if (!paused) for (let i = 0; i < speed; i++) { world.step(); if (world.done) { endEpisode(); break; } }
     if (follow || !sel) sel = best();
     Viz.drawArena($('arena'), world, sel, $('rays').checked);
     Viz.drawNetwork($('net'), sel && sel.brain);
-    $('hud').textContent = `gen ${evo.gen} · tick ${world.tick}/${world.maxTicks} · ${Sim.TASKS[cfg.task].name}`;
+    $('hud').textContent = `gen ${evo.gen} · tick ${world.tick}/${world.maxTicks} · ${Sim.TASKS[world.taskId].name}`;
     if (frame++ % 8 === 0) { renderStats(); renderOuts(); }
     requestAnimationFrame(loop);
   }
+  function skipGen() { const g0 = evo.gen; let guard = 0; while (evo.gen === g0 && guard++ < 50) { while (!world.done) world.step(); endEpisode(); } }
 
   $('arena').addEventListener('click', e => {
     const r = e.target.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * world.W, y = (e.clientY - r.top) / r.height * world.H;
     let b = null, bd = 1e9; for (const a of world.agents) { const d = Math.hypot(a.x - x, a.y - y); if (d < bd) { bd = d; b = a; } }
-    if (b && bd < 40) { sel = b; follow = false; $('follow').textContent = 'Follow best'; }
+    if (b && bd < 40) { sel = b; follow = false; }
   });
   $('follow').onclick = () => { follow = true; };
   $('play').onclick = () => { paused = !paused; $('play').textContent = paused ? 'Resume' : 'Pause'; };
-  $('skip').onclick = () => { let g = 0; while (!world.done && g++ < 5000) world.step(); endGen(); };
+  $('skip').onclick = skipGen;
+  $('skip10').onclick = () => { for (let i = 0; i < 10; i++) skipGen(); };
   $('reset').onclick = () => restart();
   $('task').onchange = () => restart();
   $('comms').onchange = () => { opts.comms = $('comms').checked; };
@@ -101,6 +146,13 @@
     catch (e) { alert('Paste Brain JSON (from the “Brain JSON” tab) to load it as a seed.'); }
   };
 
-  restart(); loop();
-  G.__nn = { get evo() { return evo; }, get world() { return world; } };
+  G.__setDefaults = d => { // applied by lab-derived defaults
+    $('hidden').value = d.hidden.join(','); $('recurrent').checked = !!d.recurrent; setSlider('pop', d.pop);
+    setSlider('mr', Math.round(d.mutRate * 100)); setSlider('ms', Math.round(d.mutStr * 100)); setSlider('el', Math.round(d.elite * 100));
+    setSlider('episodes', d.episodes); setSlider('tourn', d.tourn); setSlider('xover', Math.round(d.xover * 100)); setSlider('imm', Math.round(d.immigrants * 100));
+    setSlider('decay', Math.round(d.decay * 100)); $('adaptive').checked = !!d.adaptive; cfg.adaptive = !!d.adaptive;
+  };
+  if (G.LABDATA && G.LABDATA.defaults) G.__setDefaults(G.LABDATA.defaults);
+  renderFindings(); restart(); loop();
+  G.__nn = { get evo() { return evo; }, get world() { return world; }, skipGen };
 })(window);

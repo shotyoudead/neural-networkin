@@ -108,4 +108,4 @@
     }
   }
   G.Viz = { drawArena, drawNetwork, drawChart };
-})(window);
+})(typeof window !== "undefined" ? window : globalThis);

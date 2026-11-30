@@ -30,4 +30,4 @@ class NPCBrain {
 //   npc.angle += turn * 0.18;  speed = (thrust + 1) / 2 * maxSpeed;  broadcast sigA/sigB to nearby allies.
 `;
   };
-})(window);
+})(typeof window !== "undefined" ? window : globalThis);

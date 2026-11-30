@@ -52,4 +52,4 @@
   }
   function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
   G.Brain = Brain; G.gauss = gauss;
-})(window);
+})(typeof window !== "undefined" ? window : globalThis);

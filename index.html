@@ -6,10 +6,19 @@
 <span class="sub" id="status"></span></header>
 <div class="app">
  <div class="col">
-  <div class="card"><h3>Task</h3>
-   <select id="task"></select><div class="desc" id="taskDesc"></div>
-   <div class="row" style="margin-top:10px"><button class="pri" id="play">Pause</button><button id="skip" title="Finish this generation instantly">Skip gen ▸▸</button></div>
+  <div class="card"><h3>Case &amp; loop</h3>
+   <label>Mode</label><select id="mode"><option value="single">Single case</option><option value="loop">Curriculum loop (cycle cases)</option><option value="mix">Random mix each generation</option></select>
+   <div id="singleBox"><label>Case</label><select id="task"></select></div>
+   <div id="loopBox" style="display:none"><label>Cases in the loop</label><div id="cases"></div>
+    <label>Generations per case <span class="v" id="everyV"></span></label><input type="range" id="every" min="1" max="20" value="5"></div>
+   <div class="desc" id="taskDesc"></div>
+   <div class="row" style="margin-top:10px"><button class="pri" id="play">Pause</button><button id="skip" title="Finish this generation instantly">Skip gen ▸▸</button><button id="skip10" title="Run 10 generations instantly">+10 gens</button></div>
    <label>Speed <span class="v" id="speedV"></span></label><input type="range" id="speed" min="1" max="60" value="4">
+  </div>
+  <div class="card"><h3>Goals &amp; rewards <span id="rwState" class="hint"></span></h3>
+   <div class="chk"><input type="checkbox" id="customRw"><span>Custom reward weights (else case defaults)</span></div>
+   <div id="rewards"></div>
+   <div class="hint" style="margin-top:6px">Fitness = Σ weight × component. Raise <i>Honest signal</i> or <i>Stay near ally</i> to teach communication or flocking directly.</div>
   </div>
   <div class="card"><h3>Brain architecture</h3>
    <label>Hidden layers (comma separated)</label><input type="text" id="hidden" value="12,8">
@@ -23,6 +32,12 @@
    <label>Mutation rate <span class="v" id="mrV"></span></label><input type="range" id="mr" min="1" max="40" value="8">
    <label>Mutation strength <span class="v" id="msV"></span></label><input type="range" id="ms" min="1" max="100" value="25">
    <label>Elite fraction <span class="v" id="elV"></span></label><input type="range" id="el" min="5" max="50" value="15">
+   <label>Episodes per evaluation <span class="v" id="epV"></span></label><input type="range" id="episodes" min="1" max="5" value="1">
+   <label>Tournament size <span class="v" id="tournV"></span></label><input type="range" id="tourn" min="2" max="8" value="3">
+   <label>Crossover mix <span class="v" id="xoverV"></span></label><input type="range" id="xover" min="0" max="100" value="50">
+   <label>Random immigrants <span class="v" id="immV"></span></label><input type="range" id="imm" min="0" max="40" value="0">
+   <label>Mutation decay / gen <span class="v" id="decayV"></span></label><input type="range" id="decay" min="90" max="100" value="100">
+   <div class="chk"><input type="checkbox" id="adaptive"><span>Adaptive mutation strength</span></div>
    <div class="chk"><input type="checkbox" id="comms" checked><span>Communication channel on (ablation switch)</span></div>
    <div class="chk"><input type="checkbox" id="rays" checked><span>Show selected agent's senses</span></div>
   </div>
@@ -34,7 +49,7 @@
   <div class="stats" id="stats"></div>
   <div class="charts">
    <div class="card"><h3>Fitness per generation</h3><canvas id="chFit"></canvas><div class="key"><span><i style="background:#5dffa0"></i>best</span><span><i style="background:#6ea0ff"></i>average</span><span><i style="background:#ff6b6b"></i>worst</span></div></div>
-   <div class="card"><h3>Behaviour &amp; understanding</h3><canvas id="chBeh"></canvas><div class="key"><span><i style="background:#ffb347"></i>food / agent</span><span><i style="background:#b98cff"></i>signal↔sight corr ×10</span><span><i style="background:#6ea0ff"></i>diversity ×10</span></div></div>
+   <div class="card"><h3>Behaviour &amp; understanding</h3><canvas id="chBeh"></canvas><div class="key"><span><i style="background:#ffb347"></i>case score</span><span><i style="background:#b98cff"></i>signal↔sight corr ×10</span><span><i style="background:#6ea0ff"></i>diversity ×10</span></div></div>
   </div>
  </div>
  <div class="col">
@@ -47,6 +62,7 @@
    <table id="runs"><thead><tr><th>run</th><th>gens</th><th>best</th><th>food/ag</th><th>corr</th></tr></thead><tbody></tbody></table>
    <div class="hint" style="margin-top:6px">Each restart logs the previous run. Flip the communication switch or architecture between runs to compare.</div>
   </div>
+  <div class="card"><h3>Research findings <span class="hint">from lab/ sweeps</span></h3><div id="findings" class="hint">No lab data yet.</div></div>
   <div class="card"><h3>Ship it to your game</h3>
    <div class="tabs"><button data-t="json" class="on">Brain JSON</button><button data-t="code">Game code</button></div>
    <textarea id="io" spellcheck="false"></textarea>
@@ -55,5 +71,5 @@
   </div>
  </div>
 </div>
-<script src="js/nn.js"></script><script src="js/sim.js"></script><script src="js/evo.js"></script><script src="js/viz.js"></script><script src="js/export.js"></script><script src="js/app.js"></script>
+<script src="js/nn.js"></script><script src="js/sim.js"></script><script src="js/evo.js"></script><script src="js/viz.js"></script><script src="js/export.js"></script><script src="js/labdata.js"></script><script src="js/app.js"></script>
 </body></html>

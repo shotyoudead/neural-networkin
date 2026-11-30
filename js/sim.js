@@ -6,11 +6,19 @@
     'ray-60 food', 'ray-30 food', 'ray0 food', 'ray+30 food', 'ray+60 food',
     'food angle', 'food near', 'ally angle', 'ally near', 'ally sig A', 'ally sig B', 'energy'];
   const OUTPUT_NAMES = ['turn', 'thrust', 'signal A', 'signal B'];
+  const DEFAULT_REWARDS = { food: 10, approach: 1, hit: 0.05, wall: 1, life: 0.002, cohere: 0, honest: 0 };
+  const REWARD_INFO = {
+    food: ['Food collected', 0, 30, 0.5], approach: ['Approach shaping', 0, 4, 0.1], hit: ['Hazard hit penalty', 0, 0.5, 0.01],
+    wall: ['Wall bump penalty', 0, 5, 0.1], life: ['Survival per tick', 0, 0.02, 0.001], cohere: ['Stay near ally / tick', 0, 0.1, 0.002], honest: ['Honest signal / tick', 0, 0.02, 0.001] };
   const TASKS = {
     forage: { name: 'Forage', desc: 'Each NPC finds and collects food on its own. Baseline movement and navigation.', food: 22, hazards: 0, coop: false },
     coop: { name: 'Cooperate', desc: 'Heavy food needs TWO NPCs touching it at once. Agents must find each other, so signals and ally-sensing matter.', food: 10, hazards: 0, coop: true },
     evade: { name: 'Forage + Evade', desc: 'Roaming hazards drain energy. NPCs must trade off reward against risk.', food: 18, hazards: 7, coop: false },
+    flock: { name: 'Flock', desc: 'Collect food while staying close to allies. Goal = food AND group cohesion.', food: 12, hazards: 0, coop: false, flock: true, rewards: { cohere: 0.02 } },
+    scout: { name: 'Scout & Signal', desc: 'Tiny vision range: NPCs barely see food, so telling allies where it is pays off.', food: 14, hazards: 0, coop: false, vision: 70, rewards: { honest: 0.004 } },
+    survival: { name: 'Survival', desc: 'Scarce food, many hazards, faster energy drain. Stay alive.', food: 8, hazards: 10, coop: false, decay: 1.5, rewards: { hit: 0.1, life: 0.004 } },
   };
+  function rewardsFor(task, override) { return Object.assign({}, DEFAULT_REWARDS, TASKS[task].rewards || {}, override || {}); }
 
   function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
@@ -31,11 +39,12 @@
   class World {
     constructor(task, brains, opts) {
       this.task = TASKS[task]; this.taskId = task; this.opts = opts; this.R = rng(opts.seed);
+      this.vision = this.task.vision || VISION; this.decay = this.task.decay || 1;
       this.tick = 0; this.maxTicks = opts.ticks; this.W = W; this.H = H;
       this.agents = brains.map((b, i) => ({
         id: i, brain: b, x: this.R() * (W - 80) + 40, y: this.R() * (H - 80) + 40, a: this.R() * 6.283, v: 0,
-        energy: 1, food: 0, hits: 0, shape: 0, alive: true, life: 0, sig: [0, 0], inputs: new Float32Array(17), out: [0, 0, 0, 0],
-        seesFood: 0, lastFoodD: null, fit: 0, nearAlly: 0, ticksSeeing: 0,
+        energy: 1, food: 0, hits: 0, shape: 0, wallHits: 0, cohere: 0, honest: 0, alive: true, life: 0, sig: [0, 0],
+        inputs: new Float32Array(17), out: [0, 0, 0, 0], seesFood: 0, lastFoodD: null, nearAlly: 0,
       }));
       this.foods = []; for (let i = 0; i < this.task.food; i++) this.foods.push(this.spawnFood());
       this.hazards = []; for (let i = 0; i < this.task.hazards; i++) {
@@ -44,28 +53,28 @@
       this.stats = { signalCorr: 0, cohesion: 0, comms: 0, sx: 0, sy: 0, sxy: 0, sxx: 0, syy: 0, n: 0, cohSum: 0, cohN: 0 };
       this.totalFood = 0;
     }
+    // reward weights are read live so they can be edited mid-run in the UI
+    get rewards() { return rewardsFor(this.taskId, this.opts.rewards); }
     spawnFood() { return { x: this.R() * (W - 60) + 30, y: this.R() * (H - 60) + 30, heavy: this.task.coop }; }
     get done() { return this.tick >= this.maxTicks || !this.agents.some(a => a.alive); }
 
     sense(ag) {
-      const inp = ag.inputs, cs = Math.cos, sn = Math.sin;
+      const inp = ag.inputs, V = this.vision;
       for (let r = 0; r < 5; r++) {
-        const ang = ag.a + RAYS[r], dx = cs(ang), dy = sn(ang);
-        let obst = Math.min(rayBox(ag.x, ag.y, dx, dy), VISION), food = 1e9;
+        const ang = ag.a + RAYS[r], dx = Math.cos(ang), dy = Math.sin(ang);
+        let obst = Math.min(rayBox(ag.x, ag.y, dx, dy), V), food = 1e9;
         for (const h of this.hazards) obst = Math.min(obst, rayCircle(ag.x, ag.y, dx, dy, h.x, h.y, h.r));
         for (const f of this.foods) food = Math.min(food, rayCircle(ag.x, ag.y, dx, dy, f.x, f.y, 9));
-        inp[r] = 1 - Math.min(obst, VISION) / VISION;
-        inp[5 + r] = food < VISION ? 1 - food / VISION : 0;
+        inp[r] = 1 - Math.min(obst, V) / V;
+        inp[5 + r] = food < V ? 1 - food / V : 0;
       }
-      // nearest food
       let bd = 1e9, bf = null;
       for (const f of this.foods) { const d = Math.hypot(f.x - ag.x, f.y - ag.y); if (d < bd) { bd = d; bf = f; } }
-      if (bf && bd < VISION) {
-        inp[10] = wrap(Math.atan2(bf.y - ag.y, bf.x - ag.x) - ag.a) / Math.PI; inp[11] = 1 - bd / VISION; ag.seesFood = 1;
-        if (ag.lastFoodD !== null && ag.lastFoodD < 1e8) ag.shape += Math.max(-2, Math.min(2, ag.lastFoodD - bd)) * 0.04;
+      if (bf && bd < V) {
+        inp[10] = wrap(Math.atan2(bf.y - ag.y, bf.x - ag.x) - ag.a) / Math.PI; inp[11] = 1 - bd / V; ag.seesFood = 1;
+        if (ag.lastFoodD !== null) ag.shape += Math.max(-2, Math.min(2, ag.lastFoodD - bd)) * 0.04;
         ag.lastFoodD = bd;
       } else { inp[10] = 0; inp[11] = 0; ag.seesFood = 0; ag.lastFoodD = null; }
-      // nearest ally + its signal (the "understanding each other" channel)
       let ad = 1e9, al = null;
       for (const o of this.agents) { if (o === ag || !o.alive) continue; const d = Math.hypot(o.x - ag.x, o.y - ag.y); if (d < ad) { ad = d; al = o; } }
       if (al && ad < COMM) {
@@ -86,24 +95,23 @@
         ag.a += out[0] * 0.18;
         const target = (out[1] + 1) / 2 * MAXV; ag.v += (target - ag.v) * 0.3;
         ag.x += Math.cos(ag.a) * ag.v; ag.y += Math.sin(ag.a) * ag.v;
-        if (ag.x < RAD) { ag.x = RAD; ag.shape -= 0.02; } if (ag.x > W - RAD) { ag.x = W - RAD; ag.shape -= 0.02; }
-        if (ag.y < RAD) { ag.y = RAD; ag.shape -= 0.02; } if (ag.y > H - RAD) { ag.y = H - RAD; ag.shape -= 0.02; }
+        let bump = false;
+        if (ag.x < RAD) { ag.x = RAD; bump = true; } if (ag.x > W - RAD) { ag.x = W - RAD; bump = true; }
+        if (ag.y < RAD) { ag.y = RAD; bump = true; } if (ag.y > H - RAD) { ag.y = H - RAD; bump = true; }
+        if (bump) ag.wallHits++;
         ag.sig = [out[2], out[3]];
-        ag.energy -= 0.0006 + ag.v * 0.0001; ag.life++;
+        ag.energy -= (0.0006 + ag.v * 0.0001) * this.decay; ag.life++;
         if (ag.energy <= 0) ag.alive = false;
-        // research stat: does broadcast signal correlate with what the agent sees?
+        if (ag.nearAlly && ag.nearAlly < 70) ag.cohere++;
+        if ((ag.sig[0] > 0) === (ag.seesFood === 1)) ag.honest++;
         const x = ag.seesFood, y = ag.sig[0]; S.sx += x; S.sy += y; S.sxy += x * y; S.sxx += x * x; S.syy += y * y; S.n++;
         if (ag.nearAlly) { S.cohSum += ag.nearAlly; S.cohN++; }
       }
-      // hazards
       for (const h of this.hazards) {
         h.x += h.vx; h.y += h.vy;
         if (h.x < h.r || h.x > W - h.r) h.vx *= -1; if (h.y < h.r || h.y > H - h.r) h.vy *= -1;
-        for (const ag of this.agents) if (ag.alive && Math.hypot(ag.x - h.x, ag.y - h.y) < h.r + RAD) {
-          ag.energy -= 0.012; ag.hits++;
-        }
+        for (const ag of this.agents) if (ag.alive && Math.hypot(ag.x - h.x, ag.y - h.y) < h.r + RAD) { ag.energy -= 0.012; ag.hits++; }
       }
-      // food pickup
       for (let i = 0; i < this.foods.length; i++) {
         const f = this.foods[i]; const near = [];
         for (const ag of this.agents) if (ag.alive && Math.hypot(ag.x - f.x, ag.y - f.y) < (f.heavy ? 26 : 12)) near.push(ag);
@@ -115,15 +123,32 @@
       this.tick++;
     }
 
-    fitnessOf(ag) { return ag.food * 10 + ag.shape - ag.hits * 0.05 + ag.life * 0.002; }
+    // Fitness = weighted sum of reward components (the "goal" you define).
+    fitnessOf(ag) {
+      const r = this.rewards;
+      return ag.food * r.food + ag.shape * r.approach - ag.wallHits * 0.02 * r.wall - ag.hits * r.hit + ag.life * r.life + ag.cohere * r.cohere + ag.honest * r.honest;
+    }
+    // Reward-independent score so runs with different reward settings stay comparable.
+    scoreOf(ag) { return ag.food - 0.1 * ag.hits + (this.task.flock ? 8 * ag.cohere / Math.max(1, ag.life) : 0); }
     summarize() {
-      const S = this.stats, n = S.n || 1;
+      const S = this.stats, n = S.n || 1, A = this.agents, m = A.length;
       const cov = S.sxy / n - (S.sx / n) * (S.sy / n), vx = S.sxx / n - (S.sx / n) ** 2, vy = S.syy / n - (S.sy / n) ** 2;
       S.signalCorr = vx > 1e-6 && vy > 1e-6 ? cov / Math.sqrt(vx * vy) : 0;
       S.cohesion = S.cohN ? S.cohSum / S.cohN : COMM;
+      S.food = A.reduce((a, b) => a + b.food, 0) / m; S.hits = A.reduce((a, b) => a + b.hits, 0) / m;
+      S.score = A.reduce((a, b) => a + this.scoreOf(b), 0) / m;
+      S.survival = A.reduce((a, b) => a + b.life, 0) / m / this.maxTicks;
       return S;
     }
   }
   function wrap(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
-  G.Sim = { World, TASKS, INPUT_NAMES, OUTPUT_NAMES, W, H, VISION, COMM, RAYS, RAD };
-})(window);
+
+  // Headless: run one full episode, return per-agent fitness + summary.
+  function runEpisode(brains, task, opts) {
+    brains.forEach(b => b.reset());
+    const w = new World(task, brains, opts);
+    while (!w.done) w.step();
+    return { fits: w.agents.map(a => w.fitnessOf(a)), summary: Object.assign({}, w.summarize()) };
+  }
+  G.Sim = { World, TASKS, DEFAULT_REWARDS, REWARD_INFO, rewardsFor, runEpisode, INPUT_NAMES, OUTPUT_NAMES, W, H, VISION, COMM, RAYS, RAD };
+})(typeof window !== "undefined" ? window : globalThis);
