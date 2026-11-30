@@ -1,0 +1,1 @@
+{"pop":24,"hidden":[12,8],"recurrent":false,"elite":0.15,"mutRate":0.04,"mutStr":0.25,"adaptive":false,"decay":0.99,"tourn":3,"xover":0.5,"immigrants":0,"episodes":2}

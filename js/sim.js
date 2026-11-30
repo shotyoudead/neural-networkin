@@ -77,6 +77,10 @@
       } else { inp[10] = 0; inp[11] = 0; ag.seesFood = 0; ag.lastFoodD = null; }
       let ad = 1e9, al = null;
       for (const o of this.agents) { if (o === ag || !o.alive) continue; const d = Math.hypot(o.x - ag.x, o.y - ag.y); if (d < ad) { ad = d; al = o; } }
+      if (this.opts.comms && this.opts.hear === 'loudest') { // tune in to the loudest ally in range instead of the nearest
+        let loud = 0.3;
+        for (const o of this.agents) { if (o === ag || !o.alive) continue; const d = Math.hypot(o.x - ag.x, o.y - ag.y), m = Math.abs(o.sig[0]); if (d < COMM && m > loud) { loud = m; al = o; ad = d; } }
+      }
       if (al && ad < COMM) {
         inp[12] = wrap(Math.atan2(al.y - ag.y, al.x - ag.x) - ag.a) / Math.PI; inp[13] = 1 - ad / COMM;
         const on = this.opts.comms;
