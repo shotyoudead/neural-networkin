@@ -20,12 +20,13 @@
     pickTopic(p, L, grid) {
       if (p.sick > 0.4 || p.injury > 0.5) return { c: 'sick' };
       const th = this.nearest(p, grid, q => q.alive && q.wanted > 0 && q !== L, 6); if (th) return { c: 'danger', hint: { x: th.x, y: th.y } };
-      if (p.partner === L) return { c: 'love' };
-      if (p.foodPos && L.hunger > 0.3) return { c: 'food', hint: p.foodPos };
-      if (p.home >= 0 && L.home < 0) { const h = this.buildings[p.home]; if (h && h.type === 'house' && h.occ < Civ.CAP[h.tier]) return { c: 'shelter', hint: { x: h.x, y: h.y } }; }
-      if (p.woodPos && L.home < 0 && L.w < 4) return { c: 'wood', hint: p.woodPos };
-      if (p.stonePos && L.home < 0 && L.s < 4 && Civ.COST[this.era][1] > 0) return { c: 'stone', hint: p.stonePos };
-      return { c: 'greet' };
+      const opts = [{ c: 'greet', w: 1 }];                                   // everything the speaker could usefully talk about, weighted by relevance to the listener
+      if (p.partner === L) opts.push({ c: 'love', w: 3 });
+      if (p.foodPos) opts.push({ c: 'food', w: L.hunger > 0.3 ? 4 : 1, hint: p.foodPos });
+      if (p.home >= 0 && L.home < 0) { const h = this.buildings[p.home]; if (h && h.type === 'house' && h.occ < Civ.CAP[h.tier]) opts.push({ c: 'shelter', w: 4, hint: { x: h.x, y: h.y } }); }
+      if (p.woodPos) opts.push({ c: 'wood', w: L.home < 0 && L.w < 4 ? 4 : 1, hint: p.woodPos });
+      if (p.stonePos && Civ.COST[this.era][1] > 0) opts.push({ c: 'stone', w: L.home < 0 && L.s < 4 ? 4 : 1, hint: p.stonePos });
+      let tot = 0; for (const o of opts) tot += o.w; let r = this.R() * tot; for (const o of opts) { r -= o.w; if (r <= 0) return o; } return opts[0];
     },
     match(L, heard) {
       let exact = null, es = -1, fuzzy = null, fs = -1;

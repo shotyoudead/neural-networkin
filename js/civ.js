@@ -140,7 +140,7 @@
 
     // ---- sensing
     sense(p, grid) {
-      const inp = p.inp, px = Math.round(p.x), py = Math.round(p.y), t0 = py * W + px;
+      const inp = p.inp, px = clamp(Math.round(p.x), 0, W - 1), py = clamp(Math.round(p.y), 0, H - 1), t0 = py * W + px;
       let bf = 1e9, fx = 0, fy = 0, fa = 0, bw = 1e9, wx = 0, wy = 0, wa = 0, bs = 1e9, sx = 0, sy = 0, sa = 0, bq = 1e9, qx = 0, qy = 0, bb = 1e9, hx = 0, hy = 0, hs = 0, bh = 1e9, hox = 0, hoy = 0, hop = 0, bm = 1e9, mkx = 0, mky = 0, mkp = 0;
       for (let dy = -R; dy <= R; dy++) { const y = py + dy; if (y < 0 || y >= H) continue;
         for (let dx = -R; dx <= R; dx++) { const x = px + dx; if (x < 0 || x >= W) continue; const d2 = dx * dx + dy * dy; if (d2 > 52) continue; const i = y * W + x;
@@ -183,6 +183,7 @@
       inp[73] = mkp ? clamp(mkx / R, -1, 1) : 0; inp[74] = mkp ? clamp(mky / R, -1, 1) : 0; inp[75] = mkp;
       if (p.hint && this.tick - p.hint.t < 80) { inp[76] = clamp((p.hint.x - p.x) / R, -1, 1); inp[77] = clamp((p.hint.y - p.y) / R, -1, 1); inp[78] = 1; } else { inp[76] = inp[77] = inp[78] = 0; }
       inp[79] = this.tick - p.heardT < 12 ? 1 : 0; inp[80] = 1;
+      for (let k = 0; k < N_IN; k++) { const v = inp[k]; if (!(v >= -1 && v <= 1)) inp[k] = v > 1 ? 1 : v < -1 ? -1 : 0; }      // sanitise: brains only ever see finite values in [-1, 1]
     }
     sheltered(p) {
       if (p.home >= 0) { const h = this.buildings[p.home]; if (h.type && Math.abs(h.x - p.x) < 2.2 && Math.abs(h.y - p.y) < 2.2) return true; }
@@ -296,7 +297,7 @@
     }
     moveTo(p, dx, dy) {
       const nx = clamp(p.x + dx, 0, W - 1), ny = clamp(p.y + dy, 0, H - 1), t = this.terrain[this.tileAt(nx, ny)]; if (t === T.DEEP) return false;
-      const sp = SPEED[t] * (1 - 0.5 * p.injury) * (1 - 0.3 * p.fatigue) * (p.preg ? 0.8 : 1) * (this.road && this.road[this.tileAt(nx, ny)] ? 1.4 : 1) * (this.night && !p.shel ? 0.85 : 1); p.x += dx * sp; p.y += dy * sp; if (this.traffic) { const k = this.tileAt(p.x, p.y); if (this.traffic[k] < 60000) this.traffic[k]++; }
+      const sp = SPEED[t] * (1 - 0.5 * p.injury) * (1 - 0.3 * p.fatigue) * (p.preg ? 0.8 : 1) * (this.road && this.road[this.tileAt(nx, ny)] ? 1.4 : 1) * (this.night && !p.shel ? 0.85 : 1); p.x = clamp(p.x + dx * sp, 0, W - 1); p.y = clamp(p.y + dy * sp, 0, H - 1); if (this.traffic) { const k = this.tileAt(p.x, p.y); if (this.traffic[k] < 60000) this.traffic[k]++; }
       if (t === T.WATER && this.accident(p, 'wade')) p.cause = 'accident'; return true;
     }
 
