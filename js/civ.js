@@ -4,7 +4,7 @@
 // Brains + traits + personalities evolve by natural selection; teaching spreads brain weights culturally.
 (function (G) {
   const { Brain } = G;
-  const W = 80, H = 52, YEAR = 100, R = 7, MAXPOP = 420;
+  const W = 80, H = 52, TPD = 8, DPY = 15, YEAR = TPD * DPY, R = 7, MAXPOP = 420;   // a day is 8 ticks (3 hours each); a year is 15 days
   const T = { DEEP: 0, WATER: 1, SAND: 2, GRASS: 3, FOREST: 4, HILL: 5, MOUNT: 6 };
   const SPEED = [0, 0.45, 0.9, 1, 0.7, 0.6, 0.35];
   const ERAS = [
@@ -17,16 +17,16 @@
     { name: 'Modern', at: 11000, yield: 4.6, farm: 0.055, med: 0.8, tier: 6, desc: 'Towers, big hospitals and long lives.' },
   ];
   const COST = [[3, 0], [5, 0], [4, 4], [2, 8], [6, 6], [6, 10], [8, 16]];       // house cost [wood, stone] by tier
-  const CIVIC = { hospital: [6, 8], police: [4, 8] };
+  const CIVIC = { hospital: [6, 8], police: [4, 8], market: [6, 4], school: [5, 6] };
   const CAP = [2, 3, 4, 5, 6, 9, 16], BEDS = [0, 0, 3, 4, 8, 14, 24], OFFICERS = [0, 0, 0, 2, 3, 4, 6];
-  const ACTIONS = ['move', 'forage', 'chop', 'mine', 'eat', 'build', 'rest', 'mate', 'share', 'teach', 'farm', 'steal', 'hunt', 'heal', 'arrest', 'treat', 'attack'];
+  const ACTIONS = ['move', 'forage', 'chop', 'mine', 'eat', 'build', 'rest', 'mate', 'share', 'teach', 'farm', 'steal', 'hunt', 'heal', 'arrest', 'treat', 'attack', 'talk', 'trade'];
   const A = {}; ACTIONS.forEach((n, i) => { A[n] = i; });
-  const N_IN = 68, N_OUT = 2 + ACTIONS.length;
+  const N_IN = 81, N_OUT = 2 + ACTIONS.length;
   const INPUT_NAMES = ['hunger', 'energy', 'health', 'age', 'season sin', 'season cos', 'carry food', 'carry wood', 'carry stone', 'has home', 'home dx', 'home dy',
     'food dx', 'food dy', 'food amt', 'wood dx', 'wood dy', 'wood amt', 'stone dx', 'stone dy', 'stone amt', 'water dx', 'water dy', 'water',
     'person dx', 'person dy', 'person near', 'mate dx', 'mate dy', 'mate ok', 'shelter dx', 'shelter dy', 'shelter', 'food here', 'wood here', 'stone here', 'on water', 'tech', 'crowding',
     'bravery', 'sociable', 'greed', 'aggression', 'honesty', 'curiosity', 'joy', 'stress', 'anger', 'sick', 'injured', 'pregnant', 'reputation',
-    'partner dx', 'partner dy', 'partner', 'threat dx', 'threat dy', 'threat', 'hospital dx', 'hospital dy', 'hospital', 'patient dx', 'patient dy', 'patient', 'is police', 'is doctor', 'wanted', 'bias'];
+    'partner dx', 'partner dy', 'partner', 'threat dx', 'threat dy', 'threat', 'hospital dx', 'hospital dy', 'hospital', 'patient dx', 'patient dy', 'patient', 'is police', 'is doctor', 'wanted', 'daylight', 'hour sin', 'hour cos', 'exhaustion', 'wealth', 'job', 'market dx', 'market dy', 'market', 'hint dx', 'hint dy', 'hint', 'spoken to', 'bias'];
   const OUTPUT_NAMES = ['dir x', 'dir y', ...ACTIONS];
 
   // ---- the risk table: one source of truth for what the simulation rolls AND what the UI shows
@@ -41,13 +41,13 @@
     childbirth: { death: 0.04, infant: 0.14, label: 'childbirth', per: 'birth' },
   };
   function riskOf(w, p, key) { // returns probabilities for a person doing `key` right now
-    const e = ERAS[w.era], r = RISK[key]; if (!r) return null; const safety = 1 / (1 + 0.22 * e.tier) * Math.max(0.5, 1.25 - 0.25 * p.tr.hard);
+    const e = ERAS[w.era], r = RISK[key]; if (!r) return null; const med = w.medicine, safety = 1 / (1 + 0.22 * e.tier) * Math.max(0.5, 1.25 - 0.25 * p.tr.hard) * (w.mods ? w.mods.safety : 1) * (1 + (p.fatigue || 0) * 0.8) * (w.night && !p.shel ? 1.3 : 1);
     const frail = 1 + (1 - p.health), strong = Math.max(0.6, 1.4 - 0.4 * p.tr.str);
     if (key === 'hunt') { const succ = Math.max(0.3, Math.min(0.9, r.success + 0.12 * (p.tr.str - 1) + 0.08 * (p.tr.int - 1)));
       const inj = r.injury * safety * (1 + (1 - succ)), death = Math.min(0.5, r.death * safety * strong * frail); return { success: succ, injury: inj, death, rate: r.p, text: `hunt: ${(succ * 100).toFixed(0)}% success, ${(inj * 100).toFixed(0)}% injury, ${(death * 100).toFixed(1)}% death per attempt` }; }
     if (key === 'steal') { const pol = w.policeNear(p, 8) ? 0.2 : 0, succ = Math.max(0.15, Math.min(0.85, r.success + 0.12 * (p.tr.int - 1) - pol)); return { success: succ, text: `steal: ${(succ * 100).toFixed(0)}% success, caught & hunted by ${(w.hasPolice ? 80 : 45)}% of witnesses${pol ? ' (police nearby)' : ''}` }; }
     if (key === 'attack') return { text: 'attack: wounds the victim, wounded back; killing is murder (wanted for years)' };
-    if (key === 'childbirth') { const hosp = w.hospitalNear(p, 3, true), md = r.death * (1 - e.med) * (hosp ? 0.12 : 1) * frail, inf = r.infant * (1 - e.med * 0.8) * (hosp ? 0.25 : 1);
+    if (key === 'childbirth') { const hosp = w.hospitalNear(p, 3, true), md = r.death * (1 - med) * (hosp ? 0.12 : 1) * frail, inf = r.infant * (1 - med * 0.8) * (hosp ? 0.25 : 1);
       return { death: md, infant: inf, text: `childbirth: ${(md * 100).toFixed(1)}% mother dies, ${(inf * 100).toFixed(0)}% infant dies${hosp ? ' (hospital)' : ''}` }; }
     const acc = r.p * safety * (key === 'build' && e.tier >= 4 ? 2.6 : 1), death = Math.min(0.5, r.death * safety * strong * frail);
     return { rate: acc, injury: r.injury, death, text: `${key}: ${(acc * 100).toFixed(2)}% accident per tick (${r.label}); ${(death * 100).toFixed(1)}% of accidents fatal` };
@@ -70,11 +70,18 @@
       this.births = 0; this.deaths = { starve: 0, cold: 0, age: 0, disease: 0, accident: 0, childbirth: 0, infant: 0, violence: 0, other: 0 };
       this.eaten = 0; this.built = 0; this.shares = 0; this.taught = 0; this.drought = 0; this.crimes = 0; this.arrests = 0; this.thefts = 0; this.murders = 0; this.crimeYear = 0; this.accidents = 0; this.hospitalVisits = 0; this.couples = 0;
       this.firsts = {}; this.milestone = 100; this.recentStarve = 0; this.hasPolice = false; this.staffed = 0; this.doctors = 0; this.officers = 0;
-      this.genTerrain(); this.bGrid = new Int16Array(W * H).fill(-1);
+      this.genTerrain(); this.bGrid = new Int16Array(W * H).fill(-1); if (this.initSystems) this.initSystems();
       const brains = o.brains || Array.from({ length: o.founders || 30 }, () => new Brain(N_IN, [24, 16], N_OUT, false));
       this.placeFounders(brains); this.sample();
     }
     get year() { return this.tick / YEAR; }
+    get dayNo() { return Math.floor(this.tick / TPD) + 1; }
+    get hour() { return (this.tick % TPD) / TPD * 24; }
+    get dayOfYear() { return Math.floor((this.tick % YEAR) / TPD) + 1; }
+    lightAt(h) { return h >= 6 && h <= 18 ? clamp(Math.sin(Math.PI * (h - 6) / 12) * 1.6 + 0.05, 0, 1) : 0; }
+    get light() { return this.lightAt(this.hour); }
+    get night() { return this.light < 0.3; }
+    get medicine() { return Math.min(0.92, ERAS[this.era].med + (this.mods ? this.mods.med : 0)); }
     get eraInfo() { return ERAS[this.era]; }
     get season() { return (this.tick % YEAR) / YEAR; }
     get winter() { return this.season >= 0.75; }
@@ -109,7 +116,7 @@
       const nm = SYL[(rr() * 16) | 0] + SYL[(rr() * 16) | 0];
       const p = { id: this.nextId++, brain, x, y, female: o.female !== undefined ? o.female : rr() < 0.5, ageT: (o.ageY || 0) * YEAR, age0: (o.ageY || 0) * YEAR, hunger: 0.2, energy: 1, health: 1, f: 0, w: 0, s: 0,
         home: -1, tr, pers, gen: o.gen || 0, mother: o.mother || null, father: o.father || null, alive: true, act: 0, cd: 0, kids: 0, builtN: 0, eatenN: 0, bornT: this.tick, mx: 0, my: 0,
-        joy: 0.6, stress: 0.15, anger: 0, grief: 0, sick: 0, injury: 0, preg: 0, dadRef: null, partner: null, bonds: new Map(), rep: 0.5, job: null, jail: 0, wanted: 0, crimes: 0, record: 0, story: [], ranked: [0, 0, 0], risk: '', mood: 'Content',
+        fatigue: 0, coin: 0, occ: null, disease: -1, immune: -1, lex: new Map(), hint: null, heardT: -99, cnt: { forage: 0, hunt: 0, chop: 0, mine: 0, build: 0, teach: 0, trade: 0, talk: 0 }, joy: 0.6, stress: 0.15, anger: 0, grief: 0, sick: 0, injury: 0, preg: 0, dadRef: null, partner: null, bonds: new Map(), rep: 0.5, job: null, jail: 0, wanted: 0, crimes: 0, record: 0, story: [], ranked: [0, 0, 0], risk: '', mood: 'Content',
         inp: new Float32Array(N_IN), out: new Float32Array(N_OUT), name: nm[0].toUpperCase() + nm.slice(1) };
       p.story.push(`Born in year ${Math.floor(this.year)}${o.mother ? ' to ' + o.mother.name + (o.father ? ' and ' + o.father.name : '') : ''}`);
       this.people.push(p); this.byId.set(p.id, p); return p;
@@ -120,7 +127,7 @@
     story(p, text) { p.story.push(`Y${Math.floor(this.year)}: ${text}`); if (p.story.length > 14) p.story.splice(1, 1); }
     buildAt(p, type, tier) {
       const i = this.tileAt(p.x, p.y), b = { id: this.buildings.length, x: i % W, y: (i / W) | 0, type, tier, occ: 0, used: 0, owner: p.id, born: this.tick };
-      this.buildings.push(b); this.bGrid[i] = b.id; this.built++; p.builtN++; return b;
+      this.buildings.push(b); this.bGrid[i] = b.id; this.built++; p.builtN++; this.tally('built'); return b;
     }
     // ---- relationships
     bond(p, o, d) { if (p === o) return; const v = clamp((p.bonds.get(o.id) || 0) + d, -1, 1); p.bonds.set(o.id, v);
@@ -134,7 +141,7 @@
     // ---- sensing
     sense(p, grid) {
       const inp = p.inp, px = Math.round(p.x), py = Math.round(p.y), t0 = py * W + px;
-      let bf = 1e9, fx = 0, fy = 0, fa = 0, bw = 1e9, wx = 0, wy = 0, wa = 0, bs = 1e9, sx = 0, sy = 0, sa = 0, bq = 1e9, qx = 0, qy = 0, bb = 1e9, hx = 0, hy = 0, hs = 0, bh = 1e9, hox = 0, hoy = 0, hop = 0;
+      let bf = 1e9, fx = 0, fy = 0, fa = 0, bw = 1e9, wx = 0, wy = 0, wa = 0, bs = 1e9, sx = 0, sy = 0, sa = 0, bq = 1e9, qx = 0, qy = 0, bb = 1e9, hx = 0, hy = 0, hs = 0, bh = 1e9, hox = 0, hoy = 0, hop = 0, bm = 1e9, mkx = 0, mky = 0, mkp = 0;
       for (let dy = -R; dy <= R; dy++) { const y = py + dy; if (y < 0 || y >= H) continue;
         for (let dx = -R; dx <= R; dx++) { const x = px + dx; if (x < 0 || x >= W) continue; const d2 = dx * dx + dy * dy; if (d2 > 52) continue; const i = y * W + x;
           if (this.food[i] > 0.5 && d2 < bf) { bf = d2; fx = dx; fy = dy; fa = this.food[i]; }
@@ -143,11 +150,13 @@
           if (this.terrain[i] <= T.WATER && d2 < bq) { bq = d2; qx = dx; qy = dy; }
           const b = this.bGrid[i]; if (b >= 0) { const B = this.buildings[b];
             if (B.type === 'hospital' && d2 < bh) { bh = d2; hox = dx; hoy = dy; hop = 1; }
+            else if (B.type === 'market' && d2 < bm) { bm = d2; mkx = dx; mky = dy; mkp = 1; }
             else if ((B.type === 'house' || B.type === 'fire') && d2 < bb) { bb = d2; hx = dx; hy = dy; hs = 1; } } } }
       inp[0] = p.hunger; inp[1] = p.energy; inp[2] = p.health; inp[3] = Math.min(1, p.ageT / YEAR / 70);
       const sn = this.season * 6.2832; inp[4] = Math.sin(sn); inp[5] = Math.cos(sn);
       inp[6] = Math.min(1, p.f / 8); inp[7] = Math.min(1, p.w / 8); inp[8] = Math.min(1, p.s / 8);
       if (p.home >= 0) { const h = this.buildings[p.home]; inp[9] = 1; inp[10] = clamp((h.x - p.x) / 12, -1, 1); inp[11] = clamp((h.y - p.y) / 12, -1, 1); } else { inp[9] = inp[10] = inp[11] = 0; }
+      p.foodPos = bf < 1e8 ? { x: px + fx, y: py + fy } : null; p.woodPos = bw < 1e8 ? { x: px + wx, y: py + wy } : null; p.stonePos = bs < 1e8 ? { x: px + sx, y: py + sy } : null;
       inp[12] = fx / R; inp[13] = fy / R; inp[14] = Math.min(1, fa / 6); inp[15] = wx / R; inp[16] = wy / R; inp[17] = Math.min(1, wa / 10); inp[18] = sx / R; inp[19] = sy / R; inp[20] = Math.min(1, sa / 10);
       inp[21] = qx / R; inp[22] = qy / R; inp[23] = bq < 1e8 ? 1 : 0;
       let pd = 1e9, pxo = 0, pyo = 0, md = 1e9, mxo = 0, myo = 0, mok = 0, crowd = 0, td = 1e9, txo = 0, tyo = 0, tp = 0, atd = 1e9, axo = 0, ayo = 0, ap = 0;
@@ -169,7 +178,11 @@
       inp[55] = tp ? clamp(txo / R, -1, 1) : 0; inp[56] = tp ? clamp(tyo / R, -1, 1) : 0; inp[57] = tp;
       inp[58] = hop ? hox / R : 0; inp[59] = hop ? hoy / R : 0; inp[60] = hop;
       inp[61] = ap ? clamp(axo / R, -1, 1) : 0; inp[62] = ap ? clamp(ayo / R, -1, 1) : 0; inp[63] = ap;
-      inp[64] = p.job === 'police' ? 1 : 0; inp[65] = p.job === 'doctor' ? 1 : 0; inp[66] = p.wanted > 0 ? 1 : 0; inp[67] = 1;
+      inp[64] = p.job === 'police' ? 1 : 0; inp[65] = p.job === 'doctor' ? 1 : 0; inp[66] = p.wanted > 0 ? 1 : 0;
+      const lt = this.light, hr = this.hour / 24 * 6.2832; inp[67] = lt; inp[68] = Math.sin(hr); inp[69] = Math.cos(hr); inp[70] = p.fatigue; inp[71] = clamp(p.coin / 30, 0, 1); inp[72] = this.jobCode ? this.jobCode(p) : 0;
+      inp[73] = mkp ? clamp(mkx / R, -1, 1) : 0; inp[74] = mkp ? clamp(mky / R, -1, 1) : 0; inp[75] = mkp;
+      if (p.hint && this.tick - p.hint.t < 80) { inp[76] = clamp((p.hint.x - p.x) / R, -1, 1); inp[77] = clamp((p.hint.y - p.y) / R, -1, 1); inp[78] = 1; } else { inp[76] = inp[77] = inp[78] = 0; }
+      inp[79] = this.tick - p.heardT < 12 ? 1 : 0; inp[80] = 1;
     }
     sheltered(p) {
       if (p.home >= 0) { const h = this.buildings[p.home]; if (h.type && Math.abs(h.x - p.x) < 2.2 && Math.abs(h.y - p.y) < 2.2) return true; }
@@ -185,25 +198,28 @@
     }
     within(p, grid, rad, fn) { const cx = (p.x / 7) | 0, cy = (p.y / 7) | 0, r2 = rad * rad; for (let gy = cy - 1; gy <= cy + 1; gy++) for (let gx = cx - 1; gx <= cx + 1; gx++) { const cell = grid.get(gy * 64 + gx); if (!cell) continue; for (const o of cell) if (o !== p && o.alive && (o.x - p.x) ** 2 + (o.y - p.y) ** 2 < r2) fn(o); } }
 
+    tally(k, n) { this.today[k] = (this.today[k] || 0) + (n === undefined ? 1 : n); }
+    infect(o, disease) { o.sick = 0.45 + this.R() * 0.35; o.disease = disease; const ob = this.outbreaks[disease]; if (ob) { ob.infected++; this.tally('infected'); } this.story(o, 'caught ' + (ob ? ob.name : 'an illness')); }
     hit(p, cause, detail) { p.lastHit = { cause, detail, t: this.tick }; }
     deathCause(p) { const h = p.lastHit; if (h && this.tick - h.t < 300) return h; if (p.hunger >= 1) return { cause: 'starve' }; if (p.sick > 0.2) return { cause: 'disease' }; if (this.winter && !p.shel) return { cause: 'cold' }; if (p.ageT / YEAR > 50) return { cause: 'age' }; return { cause: 'other' }; }
     // ---- accidents: roll the risk table
     accident(p, key) {
       const r = riskOf(this, p, key); if (!r || this.R() >= r.rate) return false; const base = RISK[key];
-      p.injury = Math.min(1, p.injury + r.injury); p.health -= base.dmg; p.stress = Math.min(1, p.stress + 0.2); p.joy = Math.max(0, p.joy - 0.1); this.hit(p, 'accident', base.label); this.accidents++;
+      p.injury = Math.min(1, p.injury + r.injury); p.health -= base.dmg; p.stress = Math.min(1, p.stress + 0.2); p.joy = Math.max(0, p.joy - 0.1); this.hit(p, 'accident', base.label); this.accidents++; this.tally('accidents');
       this.story(p, `injured in a ${base.label}`);
       if (this.R() < r.death) { p.health = 0; } return true;
     }
 
     // ---- one tick
     step() {
-      const era = ERAS[this.era], g = this.growth();
-      if (this.tick % 5 === 0) for (let i = 0; i < W * H; i++) {
-        if (this.farm[i]) { if (this.food[i] < this.foodMax[i]) this.food[i] = Math.min(this.foodMax[i], this.food[i] + era.farm * g * 5); }
-        else if (this.food[i] < this.foodMax[i]) this.food[i] = Math.min(this.foodMax[i], this.food[i] + 0.003 * g * 5);
-        if (this.wood[i] < this.woodMax[i]) this.wood[i] = Math.min(this.woodMax[i], this.wood[i] + 0.0006 * 5);
-        if (this.stone[i] < this.stoneMax[i]) this.stone[i] = Math.min(this.stoneMax[i], this.stone[i] + 0.00012 * 5);
-      }
+      if (this.tick % TPD === 0 && this.tick > 0 && this.dailyTick) this.dailyTick();
+      const era = ERAS[this.era], g = this.growth() * (this.mods ? this.mods.farm : 1);
+      if (this.tick % 15 === 0) { const RG = 15; for (let i = 0; i < W * H; i++) {                     // resources regrow every 15 ticks (x15): same rate, a third of the work
+        if (this.farm[i]) { if (this.food[i] < this.foodMax[i]) this.food[i] = Math.min(this.foodMax[i], this.food[i] + era.farm * g * RG); }
+        else if (this.food[i] < this.foodMax[i]) this.food[i] = Math.min(this.foodMax[i], this.food[i] + 0.003 * g * RG);
+        if (this.wood[i] < this.woodMax[i]) this.wood[i] = Math.min(this.woodMax[i], this.wood[i] + 0.0006 * RG);
+        if (this.stone[i] < this.stoneMax[i]) this.stone[i] = Math.min(this.stoneMax[i], this.stone[i] + 0.00012 * RG);
+      } }
       const grid = new Map(); for (const p of this.people) { const k = ((p.y / 7) | 0) * 64 + ((p.x / 7) | 0); let c = grid.get(k); if (!c) grid.set(k, c = []); c.push(p); }
       for (const b of this.buildings) b.used = 0;
       let kGain = 0;
@@ -213,15 +229,16 @@
         if ((this.tick + p.id) % 6 === 0 || p.shel === undefined) p.shel = this.sheltered(p);
         this.physio(p, era, child);
         if (!p.alive) continue;
+        if (p.sick > 0.3 && p.disease > 0 && (this.tick + p.id) % 2 === 0) this.within(p, grid, 1.8, o => { if (o.sick === 0 && o.immune !== p.disease && this.R() < 0.03 * (1 - o.tr.hard * 0.25) * (1 - this.medicine * 0.7)) this.infect(o, p.disease); });
         if (p.jail > 0) { p.jail--; p.hunger = Math.min(p.hunger, 0.55); p.energy = Math.min(1, p.energy + 0.004); p.anger = Math.max(0, p.anger - 0.002); continue; }
-        if (this.tick % 25 === 0 && p.job) p.f = Math.min(14, p.f + 1);                                                              // public salary in food
+        if (this.tick % 25 === 0 && p.job) p.f = Math.min(14, p.f + 1);                                                              // public ration in food
         if (child) { this.childStep(p, grid); continue; }
         if (p.home < 0) { const px = Math.round(p.x), py = Math.round(p.y);
           for (let dy = -2; dy <= 2 && p.home < 0; dy++) for (let dx = -2; dx <= 2; dx++) { const x = px + dx, y = py + dy; if (x < 0 || y < 0 || x >= W || y >= H) continue; const b = this.bGrid[y * W + x];
             if (b >= 0) { const B = this.buildings[b]; if (B.type === 'house' && B.occ < CAP[B.tier]) { p.home = b; B.occ++; break; } } } }
         if (p.home < 0 && p.hunger < 0.75 && (this.tick + p.id) % 5 === 0) kGain += this.tryBuild(p, era) * p.tr.int;                    // nesting instinct
         if (p.hunger > 0.8 && p.f >= 1) { p.f -= 1; p.hunger = Math.max(0, p.hunger - 0.35); this.eaten++; p.eatenN++; }               // starving reflex
-        if (p.energy <= 0.02) { p.act = A.rest; p.energy += 0.02; continue; }
+        if (p.energy <= 0.02 || p.fatigue > 0.92) { p.act = A.rest; p.energy = Math.min(1, p.energy + 0.02); p.fatigue = Math.max(0, p.fatigue - 0.08); if (p.fatigue > 0.95) p.health -= 0.0004; continue; }   // collapse into sleep
         if ((this.tick + p.id) % 3 === 0) {
           this.sense(p, grid); const out = p.brain.forward(p.inp); p.out = out; p.mx = out[0]; p.my = out[1];
           let a = -1, bv = 0, r1 = -9, r2 = -9, r3 = -9, i1 = 0, i2 = 0, i3 = 0;
@@ -229,10 +246,10 @@
           p.act = a < 0 ? 0 : a; p.ranked = [i1, i2, i3]; const rk = ACTION_RISK[ACTIONS[p.act]]; p.risk = rk ? (riskOf(this, p, rk) || {}).text || '' : '';
           this.mind(p, grid);
         }
-        kGain += this.act(p, grid, era) * p.tr.int * (0.7 + 0.5 * p.pers.curious) * (p.joy > 0.7 ? 1.15 : 1);
+        kGain += this.act(p, grid, era) * p.tr.int * (0.7 + 0.5 * p.pers.curious) * (p.joy > 0.7 ? 1.15 : 1) * (this.mods ? this.mods.learn : 1);
       }
       this.K += kGain * 0.9 + this.people.length * 0.00008 * (1 + 0.3 * this.era);
-      if (this.era < ERAS.length - 1 && this.K >= ERAS[this.era + 1].at && !this.opts.freezeTech) { this.era++; this.log(`${ERAS[this.era].name} begins: ${ERAS[this.era].desc}`, 'era'); for (const b of this.buildings) if (b.type === 'hospital' || b.type === 'police') b.tier = this.era; }
+      if (this.era < ERAS.length - 1 && this.K >= ERAS[this.era + 1].at && !this.opts.freezeTech) { this.era++; this.log(`${ERAS[this.era].name} begins: ${ERAS[this.era].desc}`, 'era'); this.tally('eras'); this.today.era = ERAS[this.era].name; for (const b of this.buildings) if (b.type === 'hospital' || b.type === 'police' || b.type === 'school' || b.type === 'market') b.tier = this.era; }
       if (this.people.some(p => !p.alive)) this.people = this.people.filter(p => p.alive);
       if (this.drought > 0) this.drought--;
       if (this.tick % 25 === 0) this.staff();
@@ -243,16 +260,17 @@
 
     // body: hunger, cold, sickness, injury, pregnancy, ageing -> health
     physio(p, era, child) {
-      const tr = p.tr, shelter = p.shel, winter = this.winter, ageY = p.ageT / YEAR;
+      const tr = p.tr, shelter = p.shel, winter = this.winter, ageY = p.ageT / YEAR, night = this.night, med = this.medicine;
       p.hunger = Math.min(1, p.hunger + 0.0022 * (0.7 + 0.3 * tr.str + 0.1 * tr.int) * (child ? 0.5 : 1) * (p.preg ? 1.25 : 1));
-      p.energy = Math.max(0, p.energy - 0.0010 * (child ? 0.5 : 1));
+      p.energy = Math.max(0, p.energy - 0.0010 * (child ? 0.5 : 1) * (night ? 1.6 : 1));
+      if (!child) if (p.act !== A.rest) p.fatigue = clamp(p.fatigue + 0.02 * (night ? 2.2 : 1) * (p.energy < 0.25 ? 2 : 1), 0, 1);       // sleep debt / exhaustion builds while awake
       if (p.hunger >= 1) { p.health -= 0.0035; }
-      if (winter && !shelter) { p.health -= 0.0022 * (1.2 - 0.5 * tr.hard) * (1 - era.med * 0.5); }
-      if (p.sick > 0) { p.health -= 0.0014 * p.sick * (1 - era.med * 0.5); p.sick = Math.max(0, p.sick - 0.0007 * (1 + tr.hard * 0.4) * (shelter ? 1.3 : 1)); }
-      else if (this.R() < 0.00002 * (1 + p.stress * 2 + p.hunger) * (1 - era.med * 0.6)) { p.sick = 0.4 + this.R() * 0.4; this.story(p, 'fell ill'); }
-      if (p.injury > 0) { if (p.injury > 0.5) { p.health -= 0.0006 * (p.injury - 0.5); } p.injury = Math.max(0, p.injury - 0.0005 * (1 + era.med) * (shelter ? 1.5 : 1)); }
-      if (p.hunger < 0.6 && p.energy > 0.2 && p.injury < 0.5 && p.sick < 0.3) p.health = Math.min(1, p.health + 0.0007 * (1 + era.med) * (shelter ? 1.5 : 1));
-      if (ageY > 50) { p.health -= 0.00035 * ((ageY - 50) / 10) * (1 - era.med * 0.6); }
+      if (winter && !shelter) { p.health -= 0.0022 * (1.2 - 0.5 * tr.hard) * (1 - med * 0.5); }
+      if (p.sick > 0) { p.health -= 0.0014 * p.sick * (1 - med * 0.5); p.sick = Math.max(0, p.sick - 0.0007 * (1 + tr.hard * 0.4) * (shelter ? 1.3 : 1)); if (p.sick === 0 && p.disease >= 0) { const ob = this.outbreaks[p.disease]; if (ob) { ob.recovered++; this.tally('recovered'); } p.immune = p.disease; p.disease = -1; } }
+      else if (this.R() < 0.00002 * (1 + p.stress * 2 + p.hunger + p.fatigue) * (1 - med * 0.6)) { this.infect(p, 0); }
+      if (p.injury > 0) { if (p.injury > 0.5) { p.health -= 0.0006 * (p.injury - 0.5); } p.injury = Math.max(0, p.injury - 0.0005 * (1 + med) * (shelter ? 1.5 : 1)); }
+      if (p.hunger < 0.6 && p.energy > 0.2 && p.injury < 0.5 && p.sick < 0.3 && p.fatigue < 0.85) p.health = Math.min(1, p.health + 0.0007 * (1 + med) * (shelter ? 1.5 : 1));
+      if (ageY > 50) { p.health -= 0.00035 * ((ageY - 50) / 10) * (1 - med * 0.6); }
       if (p.stress > 0.85) p.health -= 0.0004;
       if (p.preg > 0) { p.preg--; if (p.preg === 0) this.deliver(p); }
       if (p.health <= 0 && p.alive) { const d = this.deathCause(p); this.kill(p, d.cause, d.detail); }
@@ -264,39 +282,39 @@
       const near = this.nearest(p, grid, o => o.alive && !o.jail, 3);
       if (near) { const hostile = near.anger > 0.6 || p.anger > 0.6; this.bond(p, near, hostile ? -0.01 : 0.012 * (0.4 + 0.6 * ps.social) * (this.kin(p, near) ? 2 : 1)); }
       const joyT = clamp(0.55 + (p.shel ? 0.15 : -0.1) - 0.55 * p.hunger + 0.12 * Math.min(2, friends) * ps.social + 0.12 * partnerNear - 0.3 * p.injury - 0.3 * p.sick - (p.grief > 0 ? 0.35 : 0) - 0.15 * (p.jail > 0 ? 1 : 0), 0, 1);
-      const stT = clamp(0.1 + 0.5 * p.hunger + (this.winter && !p.shel ? 0.25 : 0) + 0.25 * Math.min(2, threats) + 0.3 * p.sick + 0.25 * p.injury + 0.1 * (1 - ps.brave) * (threats ? 1 : 0), 0, 1);
+      const stT = clamp(0.1 + 0.5 * p.hunger + (this.winter && !p.shel ? 0.25 : 0) + 0.3 * p.fatigue + 0.25 * Math.min(2, threats) + 0.3 * p.sick + 0.25 * p.injury + 0.1 * (1 - ps.brave) * (threats ? 1 : 0), 0, 1);
       p.joy += (joyT - p.joy) * 0.06; p.stress += (stT - p.stress) * 0.08;
       p.anger = clamp(p.anger + (p.hunger > 0.7 && p.stress > 0.55 ? 0.01 * ps.aggr : 0) - 0.004, 0, 1);
-      p.mood = p.grief > 0 ? 'Grieving' : p.anger > 0.55 ? 'Angry' : p.stress > 0.65 ? 'Stressed' : p.sick > 0.4 || p.injury > 0.4 ? 'Hurting' : p.joy > 0.72 ? 'Joyful' : p.joy < 0.3 ? 'Sad' : (friends === 0 && ps.social > 0.65 && p.joy < 0.55) ? 'Lonely' : 'Content';
+      p.mood = p.grief > 0 ? 'Grieving' : p.anger > 0.55 ? 'Angry' : p.fatigue > 0.75 ? 'Exhausted' : p.stress > 0.65 ? 'Stressed' : p.sick > 0.4 || p.injury > 0.4 ? 'Hurting' : p.joy > 0.72 ? 'Joyful' : p.joy < 0.3 ? 'Sad' : (friends === 0 && ps.social > 0.65 && p.joy < 0.55) ? 'Lonely' : 'Content';
     }
     childStep(p, grid) {
       const par = (p.mother && p.mother.alive) ? p.mother : (p.father && p.father.alive) ? p.father : this.nearest(p, grid, o => o.alive && o.ageT > 14 * YEAR, 8);
       if (!par) return; const dx = par.x - p.x, dy = par.y - p.y, d = Math.hypot(dx, dy);
       if (d > 1.8) this.moveTo(p, dx / d * 0.28, dy / d * 0.28);
       if (p.hunger > 0.35 && d < 3 && par.f >= 1) { par.f -= 1; p.hunger = Math.max(0, p.hunger - 0.35); }
-      if (p.energy < 0.4) p.energy += 0.01; if (this.tick % 3 === 0) this.mind(p, grid);
+      if (p.energy < 0.4) p.energy += 0.01; if (this.tick % 9 === 0) { this.mind(p, grid); if (this.overhear) this.overhear(p, par); }
     }
     moveTo(p, dx, dy) {
       const nx = clamp(p.x + dx, 0, W - 1), ny = clamp(p.y + dy, 0, H - 1), t = this.terrain[this.tileAt(nx, ny)]; if (t === T.DEEP) return false;
-      const sp = SPEED[t] * (1 - 0.5 * p.injury) * (p.preg ? 0.8 : 1); p.x += dx * sp; p.y += dy * sp;
+      const sp = SPEED[t] * (1 - 0.5 * p.injury) * (1 - 0.3 * p.fatigue) * (p.preg ? 0.8 : 1) * (this.road && this.road[this.tileAt(nx, ny)] ? 1.4 : 1) * (this.night && !p.shel ? 0.85 : 1); p.x += dx * sp; p.y += dy * sp; if (this.traffic) { const k = this.tileAt(p.x, p.y); if (this.traffic[k] < 60000) this.traffic[k]++; }
       if (t === T.WATER && this.accident(p, 'wade')) p.cause = 'accident'; return true;
     }
 
     // returns knowledge gained
     act(p, grid, era) {
-      const t = this.tileAt(p.x, p.y), ym = era.yield * (0.6 + 0.5 * p.tr.str) * (1 - 0.4 * p.injury);
+      const t = this.tileAt(p.x, p.y), ym = era.yield * (this.mods ? this.mods.yield : 1) * (0.6 + 0.5 * p.tr.str) * (1 - 0.4 * p.injury) * (1 - 0.35 * p.fatigue) * (this.night && !p.shel ? 0.7 : 1), cn = p.cnt;
       switch (p.act) {
         case A.move: { const m = Math.hypot(p.mx, p.my); if (m < 0.1) return 0; const s = 0.3 * (0.6 + 0.4 * p.energy); this.moveTo(p, p.mx / m * s, p.my / m * s); return 0; }
-        case A.forage: { const a = Math.min(this.food[t], 0.5 * ym, 14 - p.f); if (a > 0.01) { this.food[t] -= a; p.f += a; p.gF = (p.gF || 0) + a; return 0.0006; } return 0; }
-        case A.chop: { const a = Math.min(this.wood[t], 0.35 * ym, 14 - p.w); if (a > 0.01) { this.wood[t] -= a; p.w += a; p.gW = (p.gW || 0) + a; this.accident(p, 'chop'); return 0.0005; } return 0; }
-        case A.mine: { const a = Math.min(this.stone[t], 0.25 * ym, 14 - p.s); if (a > 0.01) { this.stone[t] -= a; p.s += a; p.gS = (p.gS || 0) + a; this.accident(p, 'mine'); return 0.0007; } return 0; }
+        case A.forage: { const a = Math.min(this.food[t], 0.5 * ym, 14 - p.f); if (a > 0.01) { this.food[t] -= a; p.f += a; p.gF = (p.gF || 0) + a; cn.forage++; p.fatigue = Math.min(1, p.fatigue + 0.012); this.produce('f', a); return 0.0006; } return 0; }
+        case A.chop: { const a = Math.min(this.wood[t], 0.35 * ym, 14 - p.w); if (a > 0.01) { this.wood[t] -= a; p.w += a; p.gW = (p.gW || 0) + a; cn.chop++; p.fatigue = Math.min(1, p.fatigue + 0.03); this.produce('w', a); this.accident(p, 'chop'); return 0.0005; } return 0; }
+        case A.mine: { const a = Math.min(this.stone[t], 0.25 * ym, 14 - p.s); if (a > 0.01) { this.stone[t] -= a; p.s += a; p.gS = (p.gS || 0) + a; cn.mine++; p.fatigue = Math.min(1, p.fatigue + 0.035); this.produce('s', a); this.accident(p, 'mine'); return 0.0007; } return 0; }
         case A.eat: if (p.f >= 1 && p.hunger > 0.15) { p.f -= 1; p.hunger = Math.max(0, p.hunger - 0.35); this.eaten++; p.eatenN++; } return 0;
-        case A.build: { const k = this.tryBuild(p, era); if (k) this.accident(p, 'build'); return k; }
-        case A.rest: p.energy = Math.min(1, p.energy + (p.shel ? 0.012 : 0.006)); return 0;
+        case A.build: { const k = this.tryBuild(p, era); if (k) { this.accident(p, 'build'); cn.build++; p.fatigue = Math.min(1, p.fatigue + 0.04); } return k; }
+        case A.rest: { const sleep = this.night ? 2 : 1; p.energy = Math.min(1, p.energy + (p.shel ? 0.012 : 0.006) * sleep); p.fatigue = Math.max(0, p.fatigue - (p.shel ? 0.09 : 0.05) * (this.night ? 1.6 : 1)); return 0; }
         case A.mate: return this.tryMate(p, grid);
         case A.share: return this.share(p, grid);
         case A.teach: { const o = this.nearest(p, grid, q => q.alive && q.ageT > 6 * YEAR && q.ageT < p.ageT, 2.5); if (!o || p.energy < 0.15) return 0;
-          const a = o.brain.genome, b = p.brain.genome; for (let i = 0; i < a.length; i++) if (this.R() < 0.04) a[i] += 0.25 * (b[i] - a[i]); p.energy -= 0.002; this.taught++; p.taughtN = (p.taughtN || 0) + 1; this.bond(p, o, 0.05); this.bond(o, p, 0.05); return 0.004; }
+          const a = o.brain.genome, b = p.brain.genome; for (let i = 0; i < a.length; i++) if (this.R() < 0.04) a[i] += 0.25 * (b[i] - a[i]); p.energy -= 0.002; this.taught++; p.taughtN = (p.taughtN || 0) + 1; cn.teach++; this.bond(p, o, 0.05); this.bond(o, p, 0.05); return 0.004 * (this.nearType(p, 'school', 4) >= 0 ? 3 : 1); }
         case A.farm: { if (this.era < 1 || this.terrain[t] !== T.GRASS || this.farm[t] || this.bGrid[t] >= 0 || p.w < 1) return 0;
           p.w -= 1; this.farm[t] = 1; this.foodMax[t] = 8 + this.era * 1.6; this.food[t] = Math.max(this.food[t], 2); this.first('farm', 'The first farm is planted'); return 0.05; }
         case A.steal: return this.steal(p, grid);
@@ -305,6 +323,8 @@
         case A.arrest: return this.arrest(p, grid);
         case A.treat: return this.treat(p, grid);
         case A.attack: return this.attack(p, grid);
+        case A.talk: return this.talk ? this.talk(p, grid) : 0;
+        case A.trade: return this.trade ? this.trade(p, grid) : 0;
       }
       return 0;
     }
@@ -312,14 +332,14 @@
     hunt(p, t, ym) {
       const ter = this.terrain[t]; if (ter < T.GRASS || ter > T.HILL || this.food[t] < 1 || p.preg) return 0; const r = riskOf(this, p, 'hunt'); if (this.R() >= r.rate) return 0;
       const u = this.R();
-      if (u < r.success) { const y = (3 + this.R() * 2.5) * ym * 0.8; p.f = Math.min(14, p.f + y); this.food[t] -= 1; p.gF = (p.gF || 0) + y; p.joy = Math.min(1, p.joy + 0.06); this.first('hunt', 'The first big-game hunt feeds the tribe'); return 0.002; }
+      if (u < r.success) { const y = (3 + this.R() * 2.5) * ym * 0.8; p.f = Math.min(14, p.f + y); this.food[t] -= 1; p.gF = (p.gF || 0) + y; p.cnt.hunt++; p.fatigue = Math.min(1, p.fatigue + 0.12); this.produce('f', y); p.joy = Math.min(1, p.joy + 0.06); this.first('hunt', 'The first big-game hunt feeds the tribe'); return 0.002; }
       if (u < r.success + r.injury * (1 - r.success)) { p.injury = Math.min(1, p.injury + 0.35); p.health -= RISK.hunt.dmg; p.stress = Math.min(1, p.stress + 0.2); this.hit(p, 'accident', RISK.hunt.label); this.accidents++; this.story(p, 'gored while hunting');
         if (this.R() < r.death / Math.max(0.05, 1 - r.success)) p.health = 0; }
       return 0;
     }
     heal(p) {
-      const era = ERAS[this.era], h = this.hospitalNear(p, 2, false);
-      if (h && h.used < BEDS[h.tier]) { h.used++; this.hospitalVisits++; const k = 1 + 0.8 * this.staffed; p.sick = Math.max(0, p.sick - 0.012 * (1 + era.med) * k); p.injury = Math.max(0, p.injury - 0.014 * (1 + era.med) * k); p.health = Math.min(1, p.health + 0.003 * (1 + 2 * era.med) * k); p.stress = Math.max(0, p.stress - 0.01); p.energy = Math.min(1, p.energy + 0.01); p.cured = (p.cured || 0) + 1; return 0.001; }
+      const med = this.medicine, h = this.hospitalNear(p, 2, false);
+      if (h && h.used < BEDS[h.tier]) { h.used++; this.hospitalVisits++; const k = 1 + 0.8 * this.staffed; p.sick = Math.max(0, p.sick - 0.012 * (1 + med) * k); p.injury = Math.max(0, p.injury - 0.014 * (1 + med) * k); p.health = Math.min(1, p.health + 0.003 * (1 + 2 * med) * k); p.stress = Math.max(0, p.stress - 0.01); p.energy = Math.min(1, p.energy + 0.01); p.cured = (p.cured || 0) + 1; return 0.001; }
       p.energy = Math.min(1, p.energy + 0.004); return 0;
     }
     treat(p, grid) {
@@ -352,7 +372,7 @@
       return 0;
     }
     reportCrime(p, v, sev, kind, failed) {
-      if (!sev) return; this.crimes++; this.crimeYear++; p.crimes++; p.rep = Math.max(0, p.rep - 0.1 * sev);
+      if (!sev) return; this.crimes++; this.crimeYear++; this.tally('crimes'); p.crimes++; p.rep = Math.max(0, p.rep - 0.1 * sev);
       this.bond(v, p, -0.7); v.anger = Math.min(1, v.anger + 0.5); v.stress = Math.min(1, v.stress + 0.25); v.joy = Math.max(0, v.joy - 0.2);
       if (this.kin(v, p) === false) for (const o of this.people) if (o !== p && o !== v && o.alive && this.kin(v, o)) this.bond(o, p, -0.25 * sev);
       let seen = 0; for (const o of this.people) if (o !== p && o !== v && o.alive && Math.abs(o.x - p.x) < 5 && Math.abs(o.y - p.y) < 5 && this.R() < 0.75) { seen++; this.bond(o, p, -0.25); o.stress = Math.min(1, o.stress + 0.08); }
@@ -363,7 +383,7 @@
     arrest(p, grid) {
       if (p.job !== 'police') return 0; const c = this.nearest(p, grid, q => q.alive && q.wanted > 0 && !q.jail, 1.9); if (!c) return 0;
       if (this.R() < clamp(0.85 - 0.15 * (c.tr.str - 1), 0.4, 0.95)) {
-        c.record++; c.jail = Math.min(1200, 300 * (1 + 0.5 * (c.record - 1)) * (c.crimes > 3 ? 1.5 : 1)); c.wanted = 0; c.anger = Math.min(1, c.anger + 0.3); this.arrests++; p.rep = Math.min(1, p.rep + 0.02);
+        c.record++; c.jail = Math.min(1200, 300 * (1 + 0.5 * (c.record - 1)) * (c.crimes > 3 ? 1.5 : 1)); c.wanted = 0; c.anger = Math.min(1, c.anger + 0.3); this.arrests++; this.tally('arrests'); p.rep = Math.min(1, p.rep + 0.02);
         const st = this.buildings.find(b => b.type === 'police'); if (st) { c.x = st.x; c.y = st.y; } this.story(c, 'arrested and jailed'); this.first('arrest', 'The first criminal is arrested', 'first');
       } else if (this.R() < 0.06) { p.injury = Math.min(1, p.injury + 0.2); p.health -= 0.05; }
       return 0.001;
@@ -373,7 +393,8 @@
       const nH = this.count('hospital'), nP = this.count('police'), adults = this.people.filter(p => p.alive && p.ageT > 20 * YEAR && p.ageT < 58 * YEAR && !p.jail);
       const docNeed = nH ? Math.ceil(BEDS[this.era] / 4) * nH : 0, offNeed = OFFICERS[this.era] * nP;
       const have = j => this.people.filter(p => p.alive && p.job === j).length;
-      let d = have('doctor'), o = have('police');
+      let d = have('doctor'), o = have('police'), tchNeed = this.count('school') * 2, tch = have('teacher');
+      if (tch < tchNeed) for (const p of adults.filter(p => !p.job).sort((a, b) => (b.tr.int + b.pers.curious + b.pers.social) - (a.tr.int + a.pers.curious + a.pers.social))) { if (tch >= tchNeed) break; p.job = 'teacher'; tch++; this.story(p, 'became a teacher'); }
       if (d < docNeed) for (const p of adults.filter(p => !p.job).sort((a, b) => (b.tr.int + b.pers.curious + b.pers.honest) - (a.tr.int + a.pers.curious + a.pers.honest))) { if (d >= docNeed) break; p.job = 'doctor'; d++; this.story(p, 'became a doctor'); }
       if (o < offNeed) for (const p of adults.filter(p => !p.job && !p.record).sort((a, b) => (b.pers.honest + b.pers.brave + 0.3 * b.tr.str - 0.3 * b.pers.aggr) - (a.pers.honest + a.pers.brave + 0.3 * a.tr.str - 0.3 * a.pers.aggr))) { if (o >= offNeed) break; p.job = 'police'; o++; this.story(p, 'joined the police'); }
       this.doctors = d; this.officers = o; this.hasPolice = o > 0 && nP > 0; this.staffed = docNeed ? Math.min(1, d / docNeed) : 0;
@@ -385,8 +406,10 @@
         if (h.type === 'house' && h.tier < tier && Math.abs(h.x - p.x) < 2.5 && Math.abs(h.y - p.y) < 2.5 && p.w >= COST[tier][0] && p.s >= COST[tier][1]) { p.w -= COST[tier][0]; p.s -= COST[tier][1]; h.tier = tier; this.built++; this.noteTier(tier); return 0.5; }
         if (this.nearType(p, 'fire', 4) < 0 && p.w >= 2) { p.w -= 2; this.buildAt(p, 'fire', 0); this.first('fire', 'The first communal campfire is lit'); return 0.15; }
         const n = this.people.length;
-        if (this.era >= 2 && n >= 25 && this.count('hospital') < Math.max(1, Math.floor(n / 80)) && p.w >= CIVIC.hospital[0] && p.s >= CIVIC.hospital[1] && !this.hospitalNear(p, 9, false)) { p.w -= CIVIC.hospital[0]; p.s -= CIVIC.hospital[1]; this.buildAt(p, 'hospital', tier); this.first('hospital', this.era >= 4 ? 'The first hospital opens its doors' : "A healer's house opens: the first hospital", 'first'); return 1; }
-        if (this.era >= 3 && n >= 40 && this.count('police') < Math.max(1, Math.floor(n / 100)) && p.w >= CIVIC.police[0] && p.s >= CIVIC.police[1] && this.nearType(p, 'police', 9) < 0) { p.w -= CIVIC.police[0]; p.s -= CIVIC.police[1]; this.buildAt(p, 'police', tier); this.first('police', 'The first police station is founded: law enforcement begins', 'first'); return 1; }
+        if (this.can.hospital && n >= 25 && this.count('hospital') < Math.max(1, Math.floor(n / 80)) && p.w >= CIVIC.hospital[0] && p.s >= CIVIC.hospital[1] && !this.hospitalNear(p, 9, false)) { p.w -= CIVIC.hospital[0]; p.s -= CIVIC.hospital[1]; this.buildAt(p, 'hospital', tier); this.first('hospital', this.era >= 4 ? 'The first hospital opens its doors' : "A healer's house opens: the first hospital", 'first'); return 1; }
+        if (this.can.police && n >= 40 && this.count('police') < Math.max(1, Math.floor(n / 100)) && p.w >= CIVIC.police[0] && p.s >= CIVIC.police[1] && this.nearType(p, 'police', 9) < 0) { p.w -= CIVIC.police[0]; p.s -= CIVIC.police[1]; this.buildAt(p, 'police', tier); this.first('police', 'The first police station is founded: law enforcement begins', 'first'); return 1; }
+        if (this.can.market && n >= 30 && this.count('market') < Math.max(1, Math.floor(n / 110)) && p.w >= CIVIC.market[0] && p.s >= CIVIC.market[1] && this.nearType(p, 'market', 8) < 0) { p.w -= CIVIC.market[0]; p.s -= CIVIC.market[1]; this.buildAt(p, 'market', tier); this.first('market', 'The first marketplace opens: trade begins', 'first'); return 1; }
+        if (this.can.school && n >= 40 && this.count('school') < Math.max(1, Math.floor(n / 130)) && p.w >= CIVIC.school[0] && p.s >= CIVIC.school[1] && this.nearType(p, 'school', 8) < 0) { p.w -= CIVIC.school[0]; p.s -= CIVIC.school[1]; this.buildAt(p, 'school', tier); this.first('school', 'The first school opens: knowledge is taught to all', 'first'); return 1; }
         if (this.era >= 3 && p.s >= 10 && p.w >= 4 && this.count('monument') < n / 70) { p.s -= 10; p.w -= 4; this.buildAt(p, 'monument', tier); this.first('monument', 'A monument is raised'); return 1.5; }
         return 0; }
       const [w, s] = COST[tier]; if (p.w < w || p.s < s) return 0;
@@ -410,7 +433,7 @@
       const dad = mom.dadRef, rk = riskOf(this, mom, 'childbirth'); mom.dadRef = null;
       const infantDies = this.R() < rk.infant * (1 + mom.hunger * 0.4), momDies = this.R() < rk.death;
       if (momDies) { mom.health = 0; this.hit(mom, 'childbirth', 'childbirth'); }
-      if (infantDies) { this.deaths.infant++; this.births++; mom.grief = 350; mom.joy = Math.max(0, mom.joy - 0.4); this.story(mom, 'lost a newborn child'); if (dad && dad.alive) { dad.grief = 250; dad.joy = Math.max(0, dad.joy - 0.3); }
+      if (infantDies) { this.deaths.infant++; this.births++; this.tally('infantDeaths'); mom.grief = 350; mom.joy = Math.max(0, mom.joy - 0.4); this.story(mom, 'lost a newborn child'); if (dad && dad.alive) { dad.grief = 250; dad.joy = Math.max(0, dad.joy - 0.3); }
         this.first('infant', 'The first infant dies at birth', 'bad'); this.obits.push({ year: Math.floor(this.year), name: 'Infant of ' + mom.name, age: 0, cause: 'infant', detail: this.hospitalNear(mom, 3, true) ? 'despite hospital care' : 'no medical help', gen: mom.gen + 1 }); return; }
       const kid = this.birth(mom, dad && dad.alive ? dad : mom); mom.joy = Math.min(1, mom.joy + 0.2); if (dad && dad.alive) dad.joy = Math.min(1, dad.joy + 0.15);
       this.story(mom, `gave birth to ${kid.name}`); if (this.hospitalNear(mom, 3, true)) this.first('hbirth', 'The first baby is born in a hospital', 'first');
@@ -424,10 +447,10 @@
       const pers = {}; for (const k of PERS) pers[k] = clamp((this.R() < 0.5 ? mom : dad).pers[k] + this.gauss() * 0.08, 0.02, 0.98);
       const kid = this.addPerson(c, mom.x + 0.3, mom.y, { traits: tr, pers, gen: Math.max(mom.gen, dad.gen) + 1, mother: mom, father: dad });
       kid.home = mom.home; if (kid.home >= 0) { const B = this.buildings[kid.home]; if (B.occ < CAP[B.tier] + 2) B.occ++; else kid.home = -1; }
-      mom.kids++; dad.kids++; mom.health -= 0.06; mom.hunger = Math.min(1, mom.hunger + 0.12); this.births++; return kid;
+      mom.kids++; dad.kids++; mom.health -= 0.06; mom.hunger = Math.min(1, mom.hunger + 0.12); this.births++; this.tally('born'); return kid;
     }
     kill(p, cause, detail) {
-      if (!p.alive) return; p.alive = false; const k = this.deaths[cause] !== undefined ? cause : 'other'; this.deaths[k]++; if (cause === 'starve') this.recentStarve++;
+      if (!p.alive) return; p.alive = false; const k = this.deaths[cause] !== undefined ? cause : 'other'; this.deaths[k]++; this.tally('died'); this.tally('died_' + k); if (p.disease > 0 && this.outbreaks[p.disease]) { this.outbreaks[p.disease].dead++; this.tally('plagueDead'); } if (cause === 'starve') this.recentStarve++;
       if (p.home >= 0) { const B = this.buildings[p.home]; if (B) B.occ = Math.max(0, B.occ - 1); }
       if (p.job) p.job = null; this.byId.delete(p.id);
       const ageY = p.ageT / YEAR, txt = { starve: 'starvation', cold: 'the winter cold', age: 'old age', disease: 'illness', accident: detail || 'an accident', childbirth: 'childbirth', violence: detail || 'violence', other: 'unknown causes' }[k];
@@ -441,20 +464,22 @@
     }
 
     yearly() {
-      const era = ERAS[this.era], n = this.people.length;
+      const era = ERAS[this.era], n = this.people.length; void era; if (this.yearlyEcon) this.yearlyEcon();
       if (!this.opts.noDisasters) {
         if (this.R() < 0.012) { this.drought = 150; this.log('A drought withers the land', 'bad'); }
-        if (this.R() < Math.pow(n / 450, 2) * 0.05 * (1 - era.med)) this.plague(null, null, 'A plague sweeps through the crowded settlements');
+        if (this.R() < Math.pow(n / 450, 2) * 0.05 * (1 - this.medicine)) this.plague(null, null, 'A plague sweeps through the crowded settlements');
       }
       if (this.recentStarve > Math.max(6, n * 0.08)) this.log(`Famine: ${this.recentStarve} starved this year`, 'bad'); this.recentStarve = 0;
       if (this.crimeYear > Math.max(4, n * 0.05)) this.log(`A crime wave: ${this.crimeYear} crimes this year`, 'bad'); this.crimeYear = 0;
       if (!n) this.log('The last person has died. Humanity is extinct.', 'bad');
     }
     plague(x, y, msg) {
-      const target = x === null ? this.people[(this.R() * this.people.length) | 0] : { x, y }; if (!target) return; let hit = 0;
-      for (const p of this.people) if (Math.hypot(p.x - target.x, p.y - target.y) < 14) { p.sick = Math.max(p.sick, (0.45 + this.R() * 0.5) * (1 - p.tr.hard * 0.2) * (1 - ERAS[this.era].med * 0.5)); hit++; }
-      if (msg) this.log(msg + ` (${hit} infected)`, 'bad');
+      const target = x === null ? this.people[(this.R() * this.people.length) | 0] : { x, y }; if (!target) return; const ob = this.newOutbreak(), id = ob.id; let hit = 0;
+      for (const p of this.people) if (Math.hypot(p.x - target.x, p.y - target.y) < 14 && p.sick === 0 && p.immune !== id) { this.infect(p, id); p.sick = Math.min(0.95, (0.45 + this.R() * 0.5) * (1 - p.tr.hard * 0.2) * (1 - this.medicine * 0.5)); hit++; }
+      this.log(`${msg || 'A plague is unleashed'}: ${ob.name} (${hit} infected)`, 'bad');
     }
+    newOutbreak() { const ADJ = ['Red', 'Grey', 'Black', 'Wasting', 'Weeping', 'Pale', 'Burning', 'Shaking', 'Yellow', 'Creeping'], NOUN = ['Fever', 'Cough', 'Pox', 'Rot', 'Sweat', 'Chill', 'Blight', 'Plague'];
+      const ob = { id: this.outbreaks.length, name: `The ${ADJ[(this.R() * ADJ.length) | 0]} ${NOUN[(this.R() * NOUN.length) | 0]}`, start: this.year, infected: 0, dead: 0, recovered: 0 }; this.outbreaks.push(ob); this.tally('newOutbreak'); return ob; }
     bloom(x, y, r) { for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const xx = Math.round(x) + dx, yy = Math.round(y) + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H || dx * dx + dy * dy > r * r) continue; const i = yy * W + xx; this.food[i] = this.foodMax[i]; this.wood[i] = this.woodMax[i]; } }
     meteor(x, y, r) { for (const p of this.people) if (Math.hypot(p.x - x, p.y - y) < r) { p.health = 0; this.hit(p, 'other', 'a meteor strike'); } for (const b of this.buildings) if (b.type && Math.hypot(b.x - x, b.y - y) < r) { b.type = null; this.bGrid[b.y * W + b.x] = -1; } }
     migrants(n) { for (let i = 0; i < n; i++) { const src = this.people[(this.R() * this.people.length) | 0]; if (!src || this.people.length >= MAXPOP) break; this.addPerson(src.brain.clone(), src.x + (this.R() - 0.5) * 4, src.y + (this.R() - 0.5) * 4, { ageY: 18 + this.R() * 10, traits: Object.assign({}, src.tr), pers: Object.assign({}, src.pers), gen: src.gen }); } }
@@ -466,9 +491,10 @@
         hunger: avg(p => p.hunger), homed: avg(p => p.home >= 0 ? 1 : 0), births: this.births, deaths: Object.values(this.deaths).reduce((a, b) => a + b, 0), shares: this.shares, taught: this.taught,
         joy: avg(p => p.joy), stress: avg(p => p.stress), anger: avg(p => p.anger), sick: ps.filter(p => p.sick > 0.2).length, crimes: this.crimes, arrests: this.arrests, jailed: ps.filter(p => p.jail > 0).length,
         wanted: ps.filter(p => p.wanted > 0).length, partnered: avg(p => p.partner ? 1 : 0), brave: avg(p => p.pers.brave), aggr: avg(p => p.pers.aggr), honest: avg(p => p.pers.honest), social: avg(p => p.pers.social), greed: avg(p => p.pers.greed), curious: avg(p => p.pers.curious) });
+      const last = this.stats[this.stats.length - 1]; if (this.sampleExtra) this.sampleExtra(last);
       if (this.stats.length > 3000) this.stats = this.stats.filter((_, i) => i % 2 === 0 || i > this.stats.length - 200);
     }
   }
   function fitness(p) { return (p.ageT - p.age0) * 0.01 + (p.gF || 0) * 2 + (p.gW || 0) * 0.6 + (p.gS || 0) * 0.5 + p.eatenN * 4 + p.builtN * 40 + p.kids * 50 + (p.shared || 0) + (p.taughtN || 0) * 0.3; }
-  G.Civ = { World, ERAS, T, W, H, YEAR, N_IN, N_OUT, INPUT_NAMES, OUTPUT_NAMES, ACTIONS, A, COST, CIVIC, CAP, BEDS, OFFICERS, MAXPOP, fitness, SPEED, RISK, riskOf, ACTION_RISK, PERS, PERS_LABEL };
+  G.Civ = { World, TPD, DPY, clamp, rng, ERAS, T, W, H, YEAR, N_IN, N_OUT, INPUT_NAMES, OUTPUT_NAMES, ACTIONS, A, COST, CIVIC, CAP, BEDS, OFFICERS, MAXPOP, fitness, SPEED, RISK, riskOf, ACTION_RISK, PERS, PERS_LABEL };
 })(typeof window !== "undefined" ? window : globalThis);

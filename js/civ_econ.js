@@ -1,0 +1,150 @@
+// Living world, part 2: inventions, daily reports, outbreak tracking, jobs, economy (coins, market, taxes, wages),
+// emergent roads, and the infrastructure evaluation ("which age is this society's infrastructure in?").
+(function (G) {
+  const { Civ } = G, { World, ERAS, TPD, DPY, YEAR, clamp, A, W, H, T, BEDS } = Civ;
+  const INVENTIONS = [
+    { id: 'tools', name: 'Stone tools', k: 2, desc: 'Sharper flakes make gathering a little faster', fx: { yield: 0.05 } },
+    { id: 'fire', name: 'Controlled fire', k: 6, desc: 'Campfires warm and protect the tribe', fx: { med: 0.01, safety: -0.03 } },
+    { id: 'spear', name: 'Spears', k: 14, desc: 'Hunting becomes safer and more productive', fx: { safety: -0.05, yield: 0.03 } },
+    { id: 'language', name: 'Shared language', cond: w => w.languageAgreement() >= 0.5 && w.langStats.ok >= 40, desc: 'A common vocabulary spreads knowledge faster', fx: { learn: 0.12 } },
+    { id: 'baskets', name: 'Baskets & rope', k: 30, desc: 'Carrying food becomes easier', fx: { yield: 0.04 } },
+    { id: 'agriculture', name: 'Agriculture', k: 100, desc: 'Seeds are planted: farming begins (Neolithic)', fx: { farm: 0.1 } },
+    { id: 'pottery', name: 'Pottery', k: 150, desc: 'Stored grain lasts through the winter', fx: { farm: 0.12 } },
+    { id: 'weaving', name: 'Weaving', k: 210, desc: 'Warm clothes against the cold', fx: { med: 0.01 } },
+    { id: 'wheel', name: 'The wheel', k: 290, desc: 'Carts and tracks: roads start to form where people walk', fx: { trade: 0.1 }, can: 'roads' },
+    { id: 'bronze', name: 'Bronze working', k: 400, desc: 'Bronze tools and weapons (Bronze Age)', fx: { yield: 0.1 } },
+    { id: 'writing', name: 'Writing', k: 520, desc: 'Records are kept and schools become possible', fx: { learn: 0.1 }, can: 'school' },
+    { id: 'currency', name: 'Currency', k: 650, desc: 'Coins are minted and markets open', fx: { trade: 0.2 }, can: 'market' },
+    { id: 'medicine', name: 'Medicine', k: 800, desc: 'Healers study herbs and wounds; hospitals open', fx: { med: 0.05 }, can: 'hospital' },
+    { id: 'iron', name: 'Iron working', k: 1100, desc: 'Iron tools transform farming and building (Iron Age)', fx: { yield: 0.1 } },
+    { id: 'law', name: 'Law & courts', k: 1400, desc: 'Written laws: a police force can be raised', fx: {}, can: 'police' },
+    { id: 'math', name: 'Mathematics', k: 1750, desc: 'Counting, surveying and engineering', fx: { learn: 0.1, safety: -0.05 } },
+    { id: 'masonry', name: 'Masonry & castles', k: 2600, desc: 'Great stone buildings (Medieval)', fx: { safety: -0.08 } },
+    { id: 'paper', name: 'Paper', k: 3100, desc: 'Cheap writing spreads ideas', fx: { learn: 0.1 } },
+    { id: 'printing', name: 'Printing press', k: 3900, desc: 'Books for everyone', fx: { learn: 0.15 } },
+    { id: 'steam', name: 'Steam engine', k: 5500, desc: 'Factories and railways (Industrial)', fx: { yield: 0.3, trade: 0.2 } },
+    { id: 'germ', name: 'Germ theory', k: 6600, desc: 'Hygiene and vaccines: plagues lose their grip', fx: { med: 0.12 } },
+    { id: 'electric', name: 'Electricity', k: 7900, desc: 'Light, power and machines', fx: { yield: 0.2, safety: -0.1 } },
+    { id: 'antibiotics', name: 'Antibiotics', k: 9300, desc: 'Infections become curable', fx: { med: 0.15 } },
+    { id: 'computers', name: 'Computers', k: 11000, desc: 'The information age (Modern)', fx: { learn: 0.2 } },
+    { id: 'internet', name: 'The internet', k: 12500, desc: 'Everyone is connected', fx: { trade: 0.25, learn: 0.2 } },
+  ];
+  const JOBS = [null, 'farmer', 'hunter', 'woodcutter', 'miner', 'builder', 'teacher', 'merchant', 'doctor', 'police'];
+  const BASE = { food: 1, wood: 1.4, stone: 2.2 };
+  const INFRA_AGE = [0, 26, 34, 44, 56, 70, 84];
+
+  Object.assign(World.prototype, {
+    initSystems() {
+      this.today = {}; this.reports = []; this.outbreaks = []; this.invSet = new Set(); this.inventions = []; this.evMark = 0; this.popPrev = 0;
+      this.mods = { yield: 1, farm: 1, med: 0, safety: 1, trade: 1, learn: 1 }; this.can = { roads: false, school: false, market: false, hospital: false, police: false };
+      this.treasury = 0; this.market = { stock: { food: 10, wood: 6, stone: 4 }, price: Object.assign({}, BASE) }; this.traffic = new Uint16Array(W * H); this.road = new Uint8Array(W * H); this.roadCount = 0;
+      this.produced = { f: 0, w: 0, s: 0 }; this.gdpDays = []; this.gdp = 0; this.tradeToday = 0; this.tradeVolume = 0; this.trades = 0; this.gini = 0; this.workforce = {}; this.infra = null; this.unpaidQuits = 0;
+      this.outbreaks.push({ id: 0, name: 'Common ailments', start: 0, infected: 0, dead: 0, recovered: 0 });
+      if (this.initLang) this.initLang();
+    },
+    jobCode(p) { return Math.max(0, JOBS.indexOf(p.job || p.occ)) / 9; },
+    produce(c, a) { this.produced[c] += a; },
+
+    // ---- inventions
+    checkInventions() {
+      for (const inv of INVENTIONS) {
+        if (this.invSet.has(inv.id)) continue; if (inv.cond ? !inv.cond(this) : this.K < inv.k) continue;
+        this.invSet.add(inv.id); this.inventions.push({ id: inv.id, name: inv.name, day: this.dayNo, year: this.year });
+        for (const [k, v] of Object.entries(inv.fx || {})) { if (k === 'safety') this.mods.safety *= 1 + v; else this.mods[k] += v; }
+        if (inv.can) this.can[inv.can] = true;
+        (this.today.inv = this.today.inv || []).push({ name: inv.name, desc: inv.desc }); this.log(`Invention: ${inv.name}. ${inv.desc}`, 'tech');
+      }
+    },
+
+    // ---- one day passes: economy, inventions, report
+    dailyTick() {
+      this.checkInventions(); this.dailyEcon(); const rep = this.buildReport(); this.reports.push(rep); if (this.reports.length > 400) this.reports.shift();
+      this.today = {}; if (this.onDay) this.onDay(rep);
+    },
+    dailyEcon() {
+      const n = this.people.length, m = this.market, target = Math.max(8, n * 0.12);
+      m.stock.food *= 0.97; for (const c of ['food', 'wood', 'stone']) m.price[c] = BASE[c] * clamp(2.3 - 1.8 * m.stock[c] / target, 0.35, 3);
+      const day = this.produced.f * m.price.food + this.produced.w * m.price.wood + this.produced.s * m.price.stone; this.gdpDays.push(day); if (this.gdpDays.length > DPY) this.gdpDays.shift();
+      this.gdp = this.gdpDays.reduce((a, b) => a + b, 0); if (this.can.market) this.treasury += 0.12 * day; this.produced = { f: 0, w: 0, s: 0 };       // production tax funds public wages this.tradeVolume = this.tradeToday; this.tradeToday = 0;
+      if (this.can.market) for (const p of this.people) if (p.alive && p.job) { const wage = 0.5;
+        if (this.treasury >= wage) { this.treasury -= wage; p.coin += wage; p.unpaid = 0; } else { p.unpaid = (p.unpaid || 0) + 1; if (p.unpaid > 25) { this.story(p, `quit the ${p.job} job: unpaid`); p.job = null; p.unpaid = 0; this.unpaidQuits++; this.tally('quits'); } } }
+    },
+    yearlyEcon() {
+      const adults = this.people.filter(p => p.ageT > 14 * YEAR);
+      if (this.can.market) for (const p of adults) { if (p.coin > 6) { const tax = 0.06 * (p.coin - 5); p.coin -= tax; this.treasury += tax; } }
+      // emergent professions from what people actually do
+      const wf = {}; for (const p of adults) { const c = p.cnt; let occ = p.job; if (!occ) { const sc = { farmer: c.forage + (this.invSet.has('agriculture') ? 0 : -999), hunter: c.hunt * 6, woodcutter: c.chop, miner: c.mine, builder: c.build * 8, teacher: c.teach * 4, merchant: c.trade * 3 };
+        if (!this.invSet.has('agriculture')) sc.forager = c.forage; let best = null, bv = 12; for (const [k, v] of Object.entries(sc)) if (v > bv) { bv = v; best = k; } occ = best; } p.occ = occ; if (occ) wf[occ] = (wf[occ] || 0) + 1; for (const k in c) c[k] = Math.floor(c[k] * 0.3); }
+      wf.idle = adults.filter(p => !p.occ).length; this.workforce = wf;
+      const coins = adults.map(p => p.coin).sort((a, b) => a - b), tot = coins.reduce((a, b) => a + b, 0);
+      if (tot > 0) { let cum = 0; for (let i = 0; i < coins.length; i++) cum += (i + 1) * coins[i]; this.gini = clamp(2 * cum / (coins.length * tot) - (coins.length + 1) / coins.length, 0, 1); } else this.gini = 0;
+      for (let i = 0; i < this.traffic.length; i++) { if (this.can.roads && this.traffic[i] >= 28 && !this.road[i] && this.terrain[i] >= T.SAND && this.terrain[i] <= T.HILL && !this.farm[i] && this.bGrid[i] < 0) { this.road[i] = 1; this.roadCount++; this.first('road', 'The first roads form where people walk most'); } this.traffic[i] = (this.traffic[i] * 0.6) | 0; }
+      this.evaluateInfra();
+    },
+
+    // ---- trade: market with prices when one exists, simple barter otherwise
+    trade(p, grid) {
+      const m = this.market, pr = m.price, near = this.can.market && this.nearType(p, 'market', 3) >= 0; let did = 0;
+      if (near) {
+        const sell = (k, have, keep, c) => { const u = Math.min(2, Math.floor(have - keep)); if (u <= 0) return 0; p[k] -= u; m.stock[c] += u; const pay = u * pr[c] * 0.96; p.coin += pay; this.treasury += u * pr[c] * 0.04; this.tradeToday += pay; return u; };
+        did += sell('f', p.f, 5, 'food'); did += sell('w', p.w, p.home >= 0 ? 6 : 10, 'wood'); did += sell('s', p.s, p.home >= 0 ? 6 : 10, 'stone');
+        if (p.hunger > 0.3 && p.f < 2 && p.coin >= pr.food && m.stock.food >= 1) { p.coin -= pr.food * 1.04; m.stock.food -= 1; p.f += 1; this.tradeToday += pr.food; did++; }
+        if (p.home < 0 && p.w < 3 && p.coin >= pr.wood && m.stock.wood >= 1) { p.coin -= pr.wood * 1.04; m.stock.wood -= 1; p.w += 1; this.tradeToday += pr.wood; did++; }
+        if (p.home < 0 && p.s < 3 && p.coin >= pr.stone && m.stock.stone >= 1) { p.coin -= pr.stone * 1.04; m.stock.stone -= 1; p.s += 1; this.tradeToday += pr.stone; did++; }
+      } else if (!this.can.market) {                                    // barter: swap surpluses with a neighbour who needs them
+        const o = this.nearest(p, grid, q => q.alive && !q.jail, 2.2); if (!o) return 0;
+        if (p.f > 5 && o.w > 4 && o.f < 2) { p.f -= 1; o.f += 1; o.w -= 1; p.w += 1; did++; } else if (p.w > 8 && o.f > 4 && p.f < 2) { p.w -= 1; o.w += 1; o.f -= 1; p.f += 1; did++; }
+        if (did) { this.bond(p, o, 0.05); this.bond(o, p, 0.05); this.tradeToday += 1; }
+      }
+      if (did) { this.trades += did; p.cnt.trade += did; this.tally('trades', did); this.first('trade', near ? 'Merchants start selling goods at the market' : 'The first barter: goods change hands'); return 0.001 * did; }
+      return 0;
+    },
+
+    // ---- infrastructure evaluation
+    evaluateInfra() {
+      const ps = this.people, n = ps.length || 1, houses = this.buildings.filter(b => b.type === 'house'), housed = ps.filter(p => p.home >= 0).length / n, avgTier = houses.length ? houses.reduce((a, b) => a + b.tier, 0) / houses.length : 0;
+      const beds = BEDS[this.era] * this.count('hospital'), farms = this.farm.reduce((a, b) => a + b, 0), hunger = ps.reduce((a, p) => a + p.hunger, 0) / n, adultDeaths = this.obits.filter(o => o.cause !== 'infant').slice(-60), life = adultDeaths.length ? adultDeaths.reduce((a, o) => a + o.age, 0) / adultDeaths.length : 30;
+      const sc = {
+        Shelter: 100 * (0.55 * housed + 0.45 * avgTier / 6),
+        'Food security': 100 * clamp(0.55 * (1 - hunger) + 0.45 * Math.min(1, farms / (n / 8)), 0, 1),
+        Health: 100 * clamp(0.5 * Math.min(1, beds / (n * 0.05)) + 0.5 * Math.min(1, life / 55), 0, 1),
+        Safety: this.can.police ? 100 * clamp(0.6 * Math.min(1, this.officers / (n / 40)) + 0.4 * (1 - Math.min(1, this.crimeYear / Math.max(4, n * 0.1))), 0, 1) : 100 * clamp(0.5 * (1 - Math.min(1, this.crimes / Math.max(20, n))), 0, 0.5),
+        Commerce: this.can.market ? 100 * clamp(0.6 * Math.min(1, this.count('market') / (n / 110 + 1)) + 0.4 * Math.min(1, this.tradeVolume / Math.max(1, n * 0.15)), 0, 1) : Math.min(25, this.trades / 20),
+        Education: 100 * clamp(0.5 * Math.min(1, this.count('school') / (n / 130 + 1)) + 0.5 * this.inventions.length / INVENTIONS.length, 0, 1),
+        Transport: this.can.roads ? 100 * Math.min(1, this.roadCount / Math.max(10, n * 0.6)) : 0,
+        Culture: 100 * clamp(0.5 * this.languageAgreement() + 0.5 * Math.min(1, this.count('monument') / Math.max(1, n / 90)), 0, 1),
+      };
+      const wts = { Shelter: 0.2, 'Food security': 0.2, Health: 0.15, Safety: 0.1, Commerce: 0.1, Education: 0.1, Transport: 0.05, Culture: 0.1 };
+      let overall = 0; for (const k in sc) overall += sc[k] * wts[k]; let age = 0; for (let i = 0; i < INFRA_AGE.length; i++) if (overall >= INFRA_AGE[i]) age = i;
+      const advice = { Shelter: 'build more and better houses', 'Food security': 'plant more farms', Health: 'open hospitals and train doctors', Safety: 'found police stations', Commerce: 'open markets', Education: 'build schools', Transport: 'roads need more foot traffic', Culture: 'build monuments and share a language' };
+      const weak = Object.entries(sc).filter(([, v]) => v < 35).sort((a, b) => a[1] - b[1]).slice(0, 3).map(([k]) => `${k}: ${advice[k]}`);
+      this.infra = { scores: sc, overall, age, ageName: ERAS[age].name, lag: this.era - age, weak, life };
+      return this.infra;
+    },
+
+    // ---- the daily news
+    buildReport() {
+      const t = this.today, n = this.people.length, lines = [], day = this.tick / TPD, delta = n - this.popPrev; this.popPrev = n;
+      const evs = this.events.slice(this.evMark); this.evMark = this.events.length;
+      if (t.era) lines.push({ icon: '🏛', kind: 'era', text: `A new age dawns: ${t.era}` });
+      for (const inv of t.inv || []) lines.push({ icon: '💡', kind: 'tech', text: `Invention: ${inv.name}: ${inv.desc}` });
+      for (const e of evs) if (e.kind !== 'era' && e.kind !== 'tech' && e.kind !== 'info') lines.push({ icon: e.kind === 'bad' ? '⚠️' : e.kind === 'first' ? '⭐' : '📣', kind: e.kind, text: e.text });
+      if (t.born || t.died) { const why = Object.keys(t).filter(k => k.startsWith('died_')).map(k => `${t[k]} ${k.slice(5)}`).join(', '); lines.push({ icon: '👪', kind: 'pop', text: `${t.born || 0} born, ${t.died || 0} died${why ? ' (' + why + ')' : ''}` }); }
+      const act = this.outbreaks.filter(o => o.id > 0).map(o => ({ o, active: this.people.filter(p => p.sick > 0 && p.disease === o.id).length })).filter(x => x.active > 0 || (t.plagueDead && x.o.dead > 0 && this.year - x.o.start < 3));
+      for (const { o, active } of act.slice(0, 3)) lines.push({ icon: '☣️', kind: 'bad', text: `${o.name}: ${active} sick (${(active / Math.max(1, n) * 100).toFixed(1)}%), ${o.dead} dead, ${o.recovered} recovered` });
+      if (t.crimes || t.arrests) lines.push({ icon: '🚨', kind: 'bad', text: `${t.crimes || 0} crimes, ${t.arrests || 0} arrests` });
+      if (t.accidents) lines.push({ icon: '🩹', kind: 'info', text: `${t.accidents} accident${t.accidents > 1 ? 's' : ''}` });
+      if (t.convs) lines.push({ icon: '🗣', kind: 'lang', text: `${t.convs} conversations, ${Math.round(100 * (t.convOk || 0) / t.convs)}% understood${t.words ? `, ${t.words} new word${t.words > 1 ? 's' : ''}` : ''}` });
+      if (this.can.market) lines.push({ icon: '🪙', kind: 'econ', text: `Treasury ${this.treasury.toFixed(0)}c · food ${this.market.price.food.toFixed(2)}c · ${(t.trades || 0)} trades` });
+      if (t.built) lines.push({ icon: '🏗', kind: 'info', text: `${t.built} building${t.built > 1 ? 's' : ''} raised` });
+      if (!lines.length) lines.push({ icon: '☀️', kind: 'info', text: 'A quiet day' });
+      return { day, year: this.year, era: ERAS[this.era].name, pop: n, delta, lines, inv: (t.inv || []).map(i => i.name), newEra: t.era || null, sick: this.people.filter(p => p.sick > 0.2).length };
+    },
+    sampleExtra(last) {
+      const ps = this.people, n = ps.length || 1; last.coin = ps.reduce((a, p) => a + p.coin, 0) / n; last.gini = this.gini; last.treasury = this.treasury; last.gdp = this.gdp; last.trade = this.tradeVolume;
+      last.fatigue = ps.reduce((a, p) => a + p.fatigue, 0) / n; last.infra = this.infra ? this.infra.overall : 0; last.inventions = this.inventions.length; last.roads = this.roadCount;
+      if (this.langSample) this.langSample(last);
+    },
+  });
+  Civ.INVENTIONS = INVENTIONS; Civ.JOBS = JOBS; Civ.BASE_PRICE = BASE; Civ.INFRA_AGE = INFRA_AGE;
+})(typeof window !== "undefined" ? window : globalThis);

@@ -1,6 +1,6 @@
 // Behaviour-clone (DAgger) the hand-written caveman policy into neural networks, then save founder brains.
 // usage: node lab/clone_founders.js <out.json> [seed] [rounds]
-const fs = require('fs'); require('../js/nn.js'); require('../js/civ.js');
+const fs = require('fs'); ['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js'].forEach(f => require('../js/' + f));
 const { Civ, Brain } = globalThis, { oracleOut, OracleBrain } = require('./oracle_civ'), { trainBrain } = require('./bc');
 const OUT = process.argv[2], SEED = +process.argv[3] || 1, ROUNDS = +process.argv[4] || 4, HID = [24, 16], CAP = 90000;
 let X = [], Y = [], M = [];
@@ -22,11 +22,11 @@ function rollout(seed, years, teacher, student) {
 function shrink() { if (X.length <= CAP) return; const keep = Array.from({ length: X.length }, (_, i) => i).sort(() => Math.random() - 0.5).slice(0, CAP); X = keep.map(i => X[i]); Y = keep.map(i => Y[i]); M = keep.map(i => M[i]); }
 const student = new Brain(Civ.N_IN, HID, Civ.N_OUT, false);
 function safeTrain(ep, lr) { const bak = new Float32Array(student.genome); const l = trainBrain(student, X, Y, M, ep, lr); if (!isFinite(l)) { student.genome.set(bak); console.log('  (diverged, rolled back)'); return safeTrain(Math.max(5, ep >> 1), lr / 2); } return l; }
-for (let s = 0; s < 3; s++) rollout(SEED * 100 + s, 35, true);
+for (let s = 0; s < 3; s++) rollout(SEED * 100 + s, 30, true);
 console.log('round 0 (teacher rollouts):', X.length, 'samples'); shrink();
 let loss = safeTrain(90, 0.003); console.log('  trained, loss', loss.toFixed(4));
 for (let r = 1; r <= ROUNDS; r++) {
-  const n0 = X.length, w = rollout(SEED * 100 + 10 + r, 60, false, student); shrink();
+  const n0 = X.length, w = rollout(SEED * 100 + 10 + r, 50, false, student); shrink();
   console.log(`round ${r}: student world -> pop ${w.people.length} year ${w.year.toFixed(0)} houses ${w.buildings.filter(b => b.type === 'house').length}; +${X.length - n0} samples (${X.length})`);
   loss = safeTrain(35, Math.max(0.0006, 0.002 - r * 0.0002)); console.log('  trained, loss', loss.toFixed(4));
 }
