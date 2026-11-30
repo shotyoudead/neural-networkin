@@ -24,6 +24,7 @@
       return g;
     }
     reset() { this.mem.fill(0); }
+    setOutputBias(j, val) { const nPrev = this.sizes[this.sizes.length - 2], off = this.genome.length - this.nOut * (nPrev + 1); this.genome[off + j * (nPrev + 1) + nPrev] = val; return this; }
     forward(input) {
       let x = new Float32Array(this.sizes[0]);
       x.set(input);

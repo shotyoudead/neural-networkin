@@ -52,13 +52,13 @@
   function logRun() {
     if (!evo || !evo.history.length) return;
     const h = evo.history, last = h.slice(-5), avg = k => last.reduce((a, b) => a + b[k], 0) / last.length, p = plan();
-    const name = p.mode === 'single' ? Sim.TASKS[p.cases[0]].name : (p.mode === 'loop' ? 'Loop(' : 'Mix(') + p.cases.length + ')';
+    const name = p.mode === 'single' ? Sim.TASKS[p.cases[0]].name : (p.mode === 'loop' ? 'Loop(' : p.mode === 'seq' ? 'Seq(' : 'Mix(') + p.cases.length + ')';
     runs.push({ label: `${name} [${cfg.hidden}]${cfg.recurrent ? 'R' : ''}${opts.comms ? '' : ' mute'}${opts.rewards ? ' rw*' : ''}`, gens: h.length, best: evo.bestFit, score: avg('score'), corr: avg('info') });
     runs = runs.slice(-12); localStorage.setItem('nn_runs', JSON.stringify(runs));
   }
   function restart(seedJson) {
     logRun();
-    cfg.hidden = parseHidden(); cfg.recurrent = $('recurrent').checked; cfg.pop = +$('pop').value; opts.ticks = +$('ticks').value; $('hidden').value = cfg.hidden.join(',');
+    cfg.hidden = parseHidden(); cfg.recurrent = $('recurrent').checked; cfg.quiet = $('quiet').checked; cfg.pop = +$('pop').value; opts.ticks = +$('ticks').value; $('hidden').value = cfg.hidden.join(',');
     evo = new Evolution(cfg); evo.cfg = cfg; evo.str = cfg.mutStr;
     if (seedJson) { evo.seed(seedJson); $('hidden').value = cfg.hidden.join(','); $('recurrent').checked = cfg.recurrent; }
     ep = 0; accFits = null; accSum = null; newWorld(); renderRuns(); refreshExport();
@@ -159,7 +159,7 @@
   };
 
   G.__setDefaults = d => { // applied by lab-derived defaults
-    $('hidden').value = d.hidden.join(','); $('recurrent').checked = !!d.recurrent; setSlider('pop', d.pop);
+    $('hidden').value = d.hidden.join(','); $('recurrent').checked = !!d.recurrent; $('quiet').checked = !!d.quiet; cfg.quiet = !!d.quiet; setSlider('pop', d.pop);
     setSlider('mr', Math.round(d.mutRate * 100)); setSlider('ms', Math.round(d.mutStr * 100)); setSlider('el', Math.round(d.elite * 100));
     setSlider('episodes', d.episodes); setSlider('tourn', d.tourn); setSlider('xover', Math.round(d.xover * 100)); setSlider('imm', Math.round(d.immigrants * 100));
     setSlider('decay', Math.round(d.decay * 100)); $('adaptive').checked = !!d.adaptive; cfg.adaptive = !!d.adaptive;

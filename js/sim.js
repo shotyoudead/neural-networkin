@@ -37,6 +37,7 @@
     evade: { name: 'Forage + Evade', desc: 'Roaming hazards drain energy. NPCs must trade off reward against risk.', food: 18, hazards: 7, coop: false },
     flock: { name: 'Flock', desc: 'Collect food while staying close to allies. Goal = food AND group cohesion.', food: 12, hazards: 0, coop: false, flock: true, rewards: { cohere: 0.02 } },
     scout: { name: 'Scout & Signal', desc: 'Tiny vision range: NPCs barely see food, so telling allies where it is pays off.', food: 14, hazards: 0, coop: false, vision: 70, rewards: { honest: 0.004 } },
+    lookoutTaught: { name: 'Lookout (taught)', desc: 'Lookout with a scripted teacher: scouts always shout a loud "a" when they see food, so blind NPCs can learn to listen and follow. Use as the first stage of a sequence, then switch to Lookout.', food: 14, hazards: 0, coop: false, lookout: true, teacher: true, rewards: { assist: 3 } },
     lookout: { name: 'Lookout (voice)', desc: 'Only 25% of NPCs can see food; the rest are blind. Scouts must call, blind NPCs must listen and follow the sound. Callers earn an assist when an ally they called reaches food.', food: 14, hazards: 0, coop: false, lookout: true, rewards: { assist: 3 } },
     survival: { name: 'Survival', desc: 'Scarce food, many hazards, faster energy drain. Stay alive.', food: 8, hazards: 10, coop: false, decay: 1.5, rewards: { hit: 0.1, life: 0.004 } },
   };
@@ -142,8 +143,9 @@
         if (bump) ag.wallHits++;
         // vocal tract: articulators glide toward the commanded targets
         const vo = ag.voice, k = 0.35;
-        vo.p += ((out[2] + 1) / 2 - vo.p) * k; vo.v += ((out[3] + 1) / 2 - vo.v) * k; vo.f1 += ((out[4] + 1) / 2 - vo.f1) * k;
-        vo.f2 += ((out[5] + 1) / 2 - vo.f2) * k; vo.b += ((out[6] + 1) / 2 - vo.b) * k;
+        let t = [(out[2] + 1) / 2, (out[3] + 1) / 2, (out[4] + 1) / 2, (out[5] + 1) / 2, (out[6] + 1) / 2];
+        if (this.task.teacher && !ag.blind) t = ag.seesFood ? [0.5, 0.9, 0.83, 0.3, 0] : [0.5, 0, 0.5, 0.5, 0]; // scripted call: loud "a" when food is in sight
+        vo.p += (t[0] - vo.p) * k; vo.v += (t[1] - vo.v) * k; vo.f1 += (t[2] - vo.f1) * k; vo.f2 += (t[3] - vo.f2) * k; vo.b += (t[4] - vo.b) * k;
         if (vo.v > 0.4) ag.lastVoice = this.tick;
         ag.energy -= (0.0006 + ag.v * 0.0001) * this.decay + 0.0005 * vo.v; ag.life++;  // talking costs energy
         if (ag.energy <= 0) ag.alive = false;

@@ -7,7 +7,7 @@
 <div class="app">
  <div class="col">
   <div class="card"><h3>Case &amp; loop</h3>
-   <label>Mode</label><select id="mode"><option value="single">Single case</option><option value="loop">Curriculum loop (cycle cases)</option><option value="mix">Random mix each generation</option></select>
+   <label>Mode</label><select id="mode"><option value="single">Single case</option><option value="loop">Curriculum loop (cycle cases)</option><option value="seq">Curriculum sequence (once, in order)</option><option value="mix">Random mix each generation</option></select>
    <div id="singleBox"><label>Case</label><select id="task"></select></div>
    <div id="loopBox" style="display:none"><label>Cases in the loop</label><div id="cases"></div>
     <label>Generations per case <span class="v" id="everyV"></span></label><input type="range" id="every" min="1" max="20" value="5"></div>
@@ -22,6 +22,7 @@
   </div>
   <div class="card"><h3>Brain architecture</h3>
    <label>Hidden layers (comma separated)</label><input type="text" id="hidden" value="12,8">
+   <div class="chk"><input type="checkbox" id="quiet"><span>Start NPCs quiet (no random shouting)</span></div>
    <div class="chk"><input type="checkbox" id="recurrent"><span>Memory (recurrent hidden layer)</span></div>
    <label>Population <span class="v" id="popV"></span></label><input type="range" id="pop" min="8" max="60" value="24">
    <label>Generation length <span class="v" id="ticksV"></span></label><input type="range" id="ticks" min="300" max="3000" step="100" value="1200">

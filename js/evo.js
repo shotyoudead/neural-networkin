@@ -3,13 +3,17 @@
 (function (G) {
   const { Brain, gauss } = G;
   const DEFAULTS = { pop: 24, hidden: [12, 8], recurrent: false, elite: 0.15, mutRate: 0.08, mutStr: 0.25,
-    adaptive: false, decay: 1, tourn: 3, xover: 0.5, immigrants: 0, episodes: 1 };
+    adaptive: false, decay: 1, tourn: 3, xover: 0.5, immigrants: 0, episodes: 1, quiet: false };
 
   class Evolution {
     constructor(cfg) { this.cfg = Object.assign({}, DEFAULTS, cfg); this.reset(); }
+    newBrain() { // 'quiet' start: volume and breath biased low so NPCs don't begin as random noise-makers
+      const c = this.cfg, b = new Brain(G.Sim.N_IN, c.hidden, G.Sim.N_OUT, c.recurrent);
+      if (c.quiet) { b.setOutputBias(3, -1.4); b.setOutputBias(6, -1); } return b;
+    }
     reset() {
       const c = this.cfg; this.gen = 0; this.history = []; this.best = null; this.bestFit = -Infinity; this.str = c.mutStr; this.prevBest = -Infinity;
-      this.pop = Array.from({ length: c.pop }, () => new Brain(G.Sim.N_IN, c.hidden, G.Sim.N_OUT, c.recurrent));
+      this.pop = Array.from({ length: c.pop }, () => this.newBrain());
     }
     seed(brainJson) {
       const b = Brain.fromJSON(brainJson); if (b.nIn !== G.Sim.N_IN || b.nOut !== G.Sim.N_OUT) throw new Error('brain shape mismatch'); this.cfg.hidden = b.hidden; this.cfg.recurrent = b.recurrent;
@@ -40,7 +44,7 @@
         if (Math.random() < 0.9) for (let i = 0; i < child.genome.length; i++) if (Math.random() < c.xover) child.genome[i] = b.genome[i];
         this.mutate(child.genome, c.mutRate, this.str); next.push(child);
       }
-      while (next.length < n) next.push(new Brain(G.Sim.N_IN, c.hidden, G.Sim.N_OUT, c.recurrent));
+      while (next.length < n) next.push(this.newBrain());
       this.pop = next; this.gen++;
     }
   }
@@ -48,6 +52,7 @@
   // Which case runs in generation `gen`: single case, or a curriculum loop that cycles cases.
   function caseFor(plan, gen) {
     if (plan.mode === 'loop' && plan.cases.length) return plan.cases[Math.floor(gen / plan.every) % plan.cases.length];
+    if (plan.mode === 'seq' && plan.cases.length) return plan.cases[Math.min(plan.cases.length - 1, Math.floor(gen / plan.every))];
     if (plan.mode === 'mix' && plan.cases.length) return plan.cases[(gen * 2654435761 >>> 0) % plan.cases.length];
     return plan.cases[0];
   }
