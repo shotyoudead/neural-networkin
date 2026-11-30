@@ -10,12 +10,12 @@
  .ribbon canvas{width:46px;height:46px;flex:none}
  #toasts{position:absolute;right:8px;top:62px;width:330px;display:flex;flex-direction:column;gap:6px;z-index:3;pointer-events:none}
  .toast{background:rgba(12,18,44,.93);border:1px solid #2c3a7c;border-left:4px solid var(--acc);border-radius:8px;padding:7px 10px;font-size:12px;line-height:1.35;animation:tin .3s ease-out;box-shadow:0 4px 18px rgba(0,0,0,.45)}
- .toast.tech{border-left-color:var(--org)}.toast.era{border-left-color:#ff6bd6}.toast.bad{border-left-color:var(--red)}
+ .toast.t-tech{border-left-color:var(--org)}.toast.t-era{border-left-color:#ff6bd6}.toast.t-bad{border-left-color:var(--red)}
  .toast h4{margin:0 0 3px;font-size:11px;color:#8fa3ff;letter-spacing:.6px;text-transform:uppercase}
- .toast .l{padding:1px 0}.toast .l.tech{color:#ffd37a;font-weight:600}.toast .l.era{color:#ff9ee9;font-weight:600}.toast .l.bad{color:#ff9a9a}.toast .l.first{color:#8dffbb}
+ .toast .l{padding:1px 0}.toast .l.l-tech{color:#ffd37a;font-weight:600}.toast .l.l-era{color:#ff9ee9;font-weight:600}.toast .l.l-bad{color:#ff9a9a}.toast .l.l-first{color:#8dffbb}
  .toast.out{opacity:0;transform:translateX(30px);transition:all .4s}
  @keyframes tin{from{opacity:0;transform:translateX(30px)}to{opacity:1;transform:none}}
- .era{display:flex;gap:4px;margin-top:6px}.era i{flex:1;height:6px;border-radius:3px;background:#1a2452}.era i.on{background:var(--grn)}.era i.cur{background:var(--org)}
+ .erabar{display:flex;gap:4px;margin-top:6px}.erabar i{flex:1;height:6px;border-radius:3px;background:#1a2452}.erabar i.on{background:var(--grn)}.erabar i.cur{background:var(--org)}
  #log,.scroll{max-height:240px;overflow:auto;font-size:12px}#log div{padding:2px 0;border-bottom:1px solid var(--line)}
  .first{color:var(--grn)}.bad{color:var(--red)}.pop{color:var(--acc)}.tech{color:var(--org)}
  .bar2{height:7px;background:#0a1027;border-radius:4px;overflow:hidden}.bar2 i{display:block;height:100%}
@@ -58,7 +58,7 @@
    <div id="toasts"></div>
    <div class="banner" id="banner"><div id="bannerText">Humanity is extinct</div><button class="pri" id="again">New world</button></div></div>
   <div class="card" style="padding:10px"><div style="display:flex;justify-content:space-between;align-items:baseline"><b id="eraName" style="font-size:18px"></b><span class="hint" id="eraDesc"></span></div>
-   <div class="era" id="eraBar"></div><div class="hint" id="eraProg" style="margin-top:4px"></div></div>
+   <div class="erabar" id="eraBar"></div><div class="hint" id="eraProg" style="margin-top:4px"></div></div>
   <div class="stats" id="stats"></div>
   <div class="charts" style="grid-template-columns:1fr 1fr 1fr">
    <div class="card"><h3>Population &amp; housing</h3><canvas id="chPop"></canvas><div class="key"><span><i style="background:#6ea0ff"></i>people</span><span><i style="background:#ffb347"></i>houses</span><span><i style="background:#5dffa0"></i>farms</span></div></div>

@@ -120,8 +120,8 @@
   }
   const classify = ls => ls.some(l => l.kind === 'era') ? 'era' : ls.some(l => l.kind === 'tech') ? 'tech' : ls.some(l => l.kind === 'bad') ? 'bad' : '';
   function showToast(m) {
-    const box = $('toasts'), el = document.createElement('div'); el.className = 'toast ' + m.kind; S.toastCount++;
-    el.innerHTML = `<h4>${m.head}</h4>` + m.lines.map(l => `<div class="l ${l.kind}">${l.icon} ${l.text}</div>`).join(''); box.appendChild(el);
+    const box = $('toasts'), el = document.createElement('div'); el.className = 'toast' + (m.kind ? ' t-' + m.kind : ''); S.toastCount++;
+    el.innerHTML = `<h4>${m.head}</h4>` + m.lines.map(l => `<div class="l l-${l.kind}">${l.icon} ${l.text}</div>`).join(''); box.appendChild(el);
     while (box.children.length > 3) box.removeChild(box.firstChild);
     setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 450); }, m.kind === 'tech' || m.kind === 'era' ? 7500 : 4800);
   }
