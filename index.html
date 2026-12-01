@@ -5,36 +5,44 @@
 <canvas id="map"></canvas>
 
 <div id="topbar">
- <span class="brand">Living <b>World</b></span>
- <span class="tb-group" id="winBtns">
-  <button data-win="world" title="New world, scenarios, god powers">World</button><button data-win="nations" title="Compare nations">Nations</button><button data-win="person" title="Inspect a person">Person</button><button data-win="lang" title="Languages and conversations">Language</button>
-  <button data-win="econ" title="Economy">Economy</button><button data-win="infra" title="Infrastructure and inventions">Progress</button><button data-win="soc" title="Outbreaks, deaths and risks">Society</button><button data-win="news" title="Daily news and chronicle">News</button><button data-win="charts" title="Charts and statistics">Charts</button><button data-win="tools" title="Export brains, library, CSV">Tools</button>
- </span>
- <span class="tb-group"><label class="tb-l">Map</label><select id="layer"></select><button id="fitBtn" title="Fit the whole world (F)">⌂</button><button id="hudBtn" title="Hide or show panels (H)">☰</button></span>
+ <canvas id="clock" width="92" height="92" title="time of day"></canvas>
+ <div class="tb-time"><b id="tpYear">Year 0</b><span id="tpEra">Stone Age</span></div>
+ <div class="tb-stats"><span title="People">👥 <b id="tpPop"></b></span><span title="Nations">🏛 <b id="tpNations"></b></span><span title="Wars now">⚔ <b id="tpWars"></b></span></div>
+ <div class="tb-ctl"><button id="spSlow" title="Slower  ( &lt; )">⏪</button><button id="play" class="pri" title="Pause / resume  (Space)">Pause</button><button id="spFast" title="Faster  ( &gt; )">⏩</button><span id="spLabel" class="tb-speed"></span></div>
+ <div class="tb-right"><select id="layer" title="Map layer  (keys 1–7)"></select><button id="fitBtn" title="Fit the whole world  (F)">⌂</button><button id="hudBtn" title="Hide the interface for a clean map  (H)">▣</button><button id="helpBtn" title="Controls and shortcuts  (?)">?</button></div>
 </div>
 
-<div id="legend" class="panel dim"><div id="legendMap"></div><div class="legend-keys">1–7 layers · wheel zoom · drag or WASD pan · Space pause · &lt; &gt; speed · F fit · H hide panels</div><div id="legendKey"></div></div>
+<nav id="rail">
+ <button data-win="world" title="World: time, new world, god powers  (G)">🌍<i>World</i></button>
+ <button data-win="nations" title="Nations, governments, wars  (N)">🏛<i>Nations</i></button>
+ <button data-win="person" title="Selected person and brain  (P)">🧍<i>Person</i></button>
+ <button data-win="place" title="Selected place  (click the map)">📍<i>Place</i></button>
+ <button data-win="lang" title="Languages and dictionaries  (L)">🗣<i>Language</i></button>
+ <button data-win="econ" title="Economy and prices  (E)">💰<i>Economy</i></button>
+ <button data-win="infra" title="Infrastructure and inventions  (R)">🔬<i>Progress</i></button>
+ <button data-win="soc" title="Disease, deaths, wars, risks  (O)">⚕<i>Society</i></button>
+ <button data-win="news" title="News and chronicle  (J)">📰<i>News</i></button>
+ <button data-win="charts" title="Charts and statistics  (C)">📈<i>Charts</i></button>
+ <button data-win="tools" title="Export brains, library, CSV  (T)">🛠<i>Tools</i></button>
+</nav>
+<aside id="drawer"><div id="drawerHead"><span id="drawerTitle"></span><button id="drawerClose" title="Close  (Esc)">×</button></div><div id="drawerBody"></div><div id="drawerGrip" title="drag to resize"></div></aside>
 
-<div id="timePanel" class="panel">
- <div class="tp-top"><canvas id="clock" width="92" height="92"></canvas><div><div class="tp-year" id="tpYear">Year 0</div><div class="tp-era" id="tpEra">Stone Age</div><div class="tp-mode" id="tpMode"></div></div></div>
- <div class="tp-grid"><span>Day <b id="tpDay">1</b></span><span>Time <b id="tpClock">00:00</b></span><span>Temp <b id="tpTemp"></b></span>
-  <span>People <b id="tpPop"></b></span><span>Nations <b id="tpNations"></b></span><span>Languages <b id="tpLangs"></b></span>
-  <span>At war <b id="tpWars"></b></span><span>Sick <b id="tpSick"></b></span><span>Dead <b id="tpDead"></b></span></div>
- <div class="tp-ctl"><button id="spSlow" title="slower  &lt;">⏪</button><button id="play" class="pri" title="pause  Space">Pause</button><button id="spFast" title="faster  &gt;">⏩</button><button id="plusDay" title="+1 day">+1d</button><button id="plusYear" title="+1 year">+1y</button></div>
- <input type="range" id="speed" min="0" max="11" value="2"><div class="tp-speed"><span id="speedV"></span><span id="rate"></span></div>
- <div class="tp-know"><div class="erabar" id="eraBar"></div><div id="eraProg"></div></div>
-</div>
-
-<div id="locPanel" class="panel"><div class="lp-title" id="locTitle">Location</div><div id="locBody"><span class="dimtxt">Hover or click the map</span></div></div>
-<div id="chronicle" class="panel"><div class="ch-title">~ The Chronicle ~</div><div id="chronList"></div></div>
+<div id="legend"><div id="legendMap"></div><div id="legendKey"></div></div>
+<div id="ticker" title="Latest event — click for the full chronicle"></div>
+<div id="tip"><div class="lp-title" id="tipTitle"></div><div id="tipBody"></div></div>
+<div id="help"><b>Controls</b><br>Drag = pan · wheel = zoom · WASD = pan<br>Click a person, place or nation to inspect<br>1–7 map layers · F fit · H hide interface<br>Space pause · &lt; &gt; speed · Esc close panel<br>G world · N nations · P person · L language · E economy<br>R progress · O society · J news · C charts · T tools</div>
 <div id="toasts"></div>
 <div class="banner" id="banner"><div id="bannerText">Humanity is extinct</div><button class="pri" id="again">New world</button></div>
 
-<div id="wins"></div>
-
 <!-- window bodies: moved into floating windows by the UI -->
 <div id="sources" style="display:none">
- <section data-win="world" data-title="World" data-w="330" data-h="520" data-x="60" data-y="70">
+ <section data-win="world" data-title="World" data-w="360">
+  <div class="sec">Time</div>
+  <div class="tp-grid"><span>Day <b id="tpDay">1</b></span><span>Clock <b id="tpClock">00:00</b></span><span>Temp <b id="tpTemp"></b></span><span>Languages <b id="tpLangs"></b></span><span>Sick <b id="tpSick"></b></span><span>Dead <b id="tpDead"></b></span></div>
+  <div class="tp-mode" id="tpMode"></div>
+  <div class="row" style="margin-top:6px"><button id="plusDay" title="+1 day">+1 day</button><button id="plusYear" title="+1 year">+1 year</button></div>
+  <label>Speed <span class="v" id="speedV"></span></label><input type="range" id="speed" min="0" max="11" value="2"><div class="hint" id="rate"></div>
+  <div class="tp-know"><div class="erabar" id="eraBar"></div><div id="eraProg"></div></div>
   <div class="sec">New world</div>
   <label>Scenario</label><select id="scenario"></select><div class="hint" id="scenarioDesc"></div>
   <label>Nations <span class="v" id="natsV"></span></label><input type="range" id="nats" min="1" max="6" value="4">
@@ -48,42 +56,45 @@
   <div class="row" style="margin-top:6px"><button id="drought">Drought</button><button id="migrants">+10 migrants</button></div>
   <div class="hint" style="margin-top:10px">Each person's neural network (80 senses, 21 outputs) chooses every action. Founders were pre-trained by behaviour cloning; after that only natural selection and culture act. Languages start from nothing and differ between nations.</div>
  </section>
- <section data-win="nations" data-title="Nations" data-w="560" data-h="520" data-x="120" data-y="90">
+ <section data-win="place" data-title="Place" data-w="380">
+  <div class="lp-title" id="locTitle">Click the map</div><div id="locBody"><span class="dimtxt">Click any spot on the map to pin it here.</span></div>
+ </section>
+ <section data-win="nations" data-title="Nations" data-w="520">
   <table class="t" id="natTable"><thead><tr><th></th><th>nation</th><th>government · ruler</th><th>pop</th><th>approval</th><th>army</th><th>language</th></tr></thead><tbody></tbody></table>
   <div id="natDetail" class="natdetail"><span class="dimtxt">Click a nation (or its land on the map)</span></div>
  </section>
- <section data-win="person" data-title="Person" data-w="400" data-h="640" data-x="900" data-y="80">
+ <section data-win="person" data-title="Person" data-w="420">
   <div class="p-head"><span id="pName">(click someone)</span> <span id="pMood" class="hint"></span></div>
   <div class="kv" id="pInfo"></div><div class="sec">Personality (inherited)</div><div class="kv" id="pPers"></div>
   <div class="sec">Decision <span id="pAct"></span></div><div id="pDec" class="small"></div><div class="sec">Relationships</div><div id="pRel" class="small"></div>
   <div class="sec">Their words</div><div id="pLex" class="small"></div><div class="sec">Life story</div><div id="pStory" class="scroll small" style="max-height:130px"></div>
   <canvas id="net" style="width:100%;height:380px;margin-top:8px"></canvas><div class="bars" id="outs"></div>
  </section>
- <section data-win="lang" data-title="Languages" data-w="440" data-h="620" data-x="140" data-y="100">
+ <section data-win="lang" data-title="Languages" data-w="440">
   <div class="sec">Nations and their languages</div><table class="t" id="langNations"><tbody></tbody></table>
   <div class="sec">Vowel space <span class="hint">the words' sounds</span></div><canvas id="vowel" style="width:100%;height:150px"></canvas>
   <div class="sec">Dictionary <span class="hint" id="langHead"></span> <select id="dictNation" style="width:auto;padding:1px 4px"></select></div>
   <div class="hint">Each word is vowels with a pitch (↑ high, ↓ low, sh = hiss). Click ▶ to hear it.</div><table class="t"><thead><tr><th>meaning</th><th>word</th><th>agree</th><th>variants</th><th></th></tr></thead><tbody id="dict"></tbody></table>
   <div class="sec">Conversations</div><div id="convs" class="scroll small"></div>
  </section>
- <section data-win="econ" data-title="Economy" data-w="400" data-h="520" data-x="160" data-y="110">
+ <section data-win="econ" data-title="Economy" data-w="380">
   <div class="stats" id="ecoStats" style="grid-template-columns:repeat(2,1fr)"></div><div class="sec">Market prices</div>
   <table class="t"><thead><tr><th>good</th><th>price</th><th>stock</th></tr></thead><tbody id="prices"></tbody></table><div class="hint" id="priceNote"></div><div class="sec">Workforce</div><div id="work"></div>
  </section>
- <section data-win="infra" data-title="Progress" data-w="420" data-h="640" data-x="180" data-y="80">
+ <section data-win="infra" data-title="Progress" data-w="400">
   <div id="infraHead"></div><div id="infraBars" style="margin-top:8px"></div><div id="infraWeak" class="hint" style="margin-top:8px"></div>
   <div class="sec">Inventions</div><div id="inv" class="scroll small" style="max-height:340px"></div>
  </section>
- <section data-win="soc" data-title="Society" data-w="400" data-h="600" data-x="200" data-y="90">
+ <section data-win="soc" data-title="Society" data-w="400">
   <div class="sec">Outbreaks</div><table class="t"><thead><tr><th>disease</th><th>since</th><th>sick</th><th>dead</th><th>cured</th></tr></thead><tbody id="outbreaks"></tbody></table>
   <div class="sec">Wars</div><div id="warList" class="small"></div>
   <div class="sec">Obituaries</div><div id="obits" class="scroll small"></div>
   <div class="sec">Risk of everyday choices <span class="hint" id="riskEra"></span></div><div id="risks" class="small"></div>
  </section>
- <section data-win="news" data-title="News and chronicle" data-w="420" data-h="600" data-x="220" data-y="90">
+ <section data-win="news" data-title="News and chronicle" data-w="400">
   <div class="sec">Daily news</div><div id="days" class="scroll" style="max-height:300px"></div><div class="sec">Chronicle</div><div id="log" class="small"></div>
  </section>
- <section data-win="charts" data-title="Charts and statistics" data-w="760" data-h="640" data-x="240" data-y="80">
+ <section data-win="charts" data-title="Charts and statistics" data-w="700">
   <div class="stats" id="stats"></div>
   <div class="charts">
    <div class="chart"><h4>Population &amp; housing</h4><canvas id="chPop"></canvas><div class="key"><span><i style="background:#6ea0ff"></i>people</span><span><i style="background:#ffb347"></i>houses</span><span><i style="background:#5dffa0"></i>farms</span></div></div>
@@ -98,7 +109,7 @@
    <div class="chart"><h4>Nations</h4><canvas id="chNat"></canvas><div class="key"><span><i style="background:#6ea0ff"></i>nations alive</span><span><i style="background:#ff6b6b"></i>wars ×5</span><span><i style="background:#ffb347"></i>dictatorships ×5</span></div></div>
   </div>
  </section>
- <section data-win="tools" data-title="Tools" data-w="400" data-h="600" data-x="260" data-y="90">
+ <section data-win="tools" data-title="Tools" data-w="400">
   <div class="sec">Export the selected person's brain</div><textarea id="io" spellcheck="false"></textarea>
   <div class="tabs"><button data-t="json" class="on">Brain JSON</button><button data-t="code">Game code</button></div>
   <div class="row"><button id="copy">Copy</button><button id="download">Download</button><button id="load" class="pri">Found a new world with it</button></div>

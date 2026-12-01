@@ -14,16 +14,18 @@
 
   M.init = function (canvas, S) { M.canvas = canvas; M.ctx = canvas.getContext('2d'); M.S = S; M.resize(); window.addEventListener('resize', M.resize); bind(canvas); M.fit(); };
   M.resize = function () { const d = Math.min(2, window.devicePixelRatio || 1), c = M.canvas; c.width = Math.round(innerWidth * d); c.height = Math.round(innerHeight * d); c.style.width = innerWidth + 'px'; c.style.height = innerHeight + 'px'; M.dpr = d; dark.width = c.width; dark.height = c.height; };
-  M.fit = function () { M.cam.s = Math.min(innerWidth / W, innerHeight / H) * 0.96; M.cam.x = W / 2; M.cam.y = H / 2; };
+  M.fit = function () { const ins = M.inset(); M.cam.s = Math.min((innerWidth - ins) / W, (innerHeight - 40) / H) * 0.96; M.cam.x = W / 2 - ins / 2 / M.cam.s; M.cam.y = H / 2; };
   M.toWorld = (sx, sy) => ({ x: (sx - innerWidth / 2) / M.cam.s + M.cam.x, y: (sy - innerHeight / 2) / M.cam.s + M.cam.y });
   M.toScreen = (x, y) => ({ x: (x - M.cam.x) * M.cam.s + innerWidth / 2, y: (y - M.cam.y) * M.cam.s + innerHeight / 2 });
   M.zoom = function (f, sx, sy) { const before = M.toWorld(sx, sy), s = Math.max(1.6, Math.min(70, M.cam.s * f)); M.cam.s = s; const after = M.toWorld(sx, sy); M.cam.x += before.x - after.x; M.cam.y += before.y - after.y; };
   M.pan = function (dx, dy) { M.cam.x += dx / M.cam.s; M.cam.y += dy / M.cam.s; M.cam.x = Math.max(-5, Math.min(W + 5, M.cam.x)); M.cam.y = Math.max(-5, Math.min(H + 5, M.cam.y)); };
-  M.focus = function (x, y, s) { M.cam.x = x; M.cam.y = y; if (s) M.cam.s = Math.max(M.cam.s, s); };
+  // pixels at the left covered by the rail and the open drawer: the world is centred in what is left
+  M.inset = function () { const d = document.getElementById('drawer'), r = document.getElementById('rail'); return (r ? r.offsetWidth : 0) + (d && d.offsetParent !== null ? d.offsetWidth : 0); };
+  M.focus = function (x, y, s) { if (s) M.cam.s = Math.max(M.cam.s, s); M.cam.x = x - M.inset() / 2 / M.cam.s; M.cam.y = y; };
 
   function bind(c) {
     c.addEventListener('mousedown', e => { M.drag = { x: e.clientX, y: e.clientY, moved: false, btn: e.button }; });
-    window.addEventListener('mousemove', e => { const d = M.drag; if (d) { const dx = e.clientX - d.x, dy = e.clientY - d.y; if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true; if (d.moved) { M.pan(-dx, -dy); d.x = e.clientX; d.y = e.clientY; c.style.cursor = 'grabbing'; } } else if (e.target === c) { M.hover = M.toWorld(e.clientX, e.clientY); if (M.onHover) M.onHover(M.hover); } });
+    window.addEventListener('mousemove', e => { const d = M.drag; if (d) { const dx = e.clientX - d.x, dy = e.clientY - d.y; if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true; if (d.moved) { M.pan(-dx, -dy); d.x = e.clientX; d.y = e.clientY; c.style.cursor = 'grabbing'; } } else if (e.target === c) { M.hover = M.toWorld(e.clientX, e.clientY); M.mouse = { x: e.clientX, y: e.clientY }; if (M.onHover) M.onHover(M.hover); } else M.hover = null; });
     window.addEventListener('mouseup', e => { const d = M.drag; M.drag = null; c.style.cursor = ''; if (d && !d.moved && e.target === c && M.onClick) { const p = M.toWorld(e.clientX, e.clientY); M.onClick(p.x, p.y, e); } });
     c.addEventListener('wheel', e => { e.preventDefault(); M.zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.0016)), e.clientX, e.clientY); }, { passive: false });
     c.addEventListener('contextmenu', e => e.preventDefault());

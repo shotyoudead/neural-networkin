@@ -11,11 +11,11 @@ async function t(name, fn) { try { await fn(); passed++; console.log('  ok   ' +
   await page.goto('file://' + path.join(root, 'index.html')); await page.waitForTimeout(600);
   const ev = (fn, arg) => page.evaluate(fn, arg), world = () => ev(() => { const w = __world.S.world; return { nations: w.liveNations().length, tick: w.tick, people: w.people.length }; });
 
-  const closeWin = id => ev(i => { const e = document.querySelector('#win-' + i + ' [data-a=close]'); e && e.click(); }, id);
+  const closeWin = id => ev(i => __world.Win.close(i), id);
   console.log('Living World');
   await t('the map fills the window and the floating panels are there', async () => {
     const r = await ev(() => { const c = document.getElementById('map').getBoundingClientRect(); return { w: c.width, h: c.height }; }); assert.equal(r.w, 1365); assert.equal(r.h, 768);
-    for (const id of ['timePanel', 'locPanel', 'chronicle', 'legend', 'topbar']) assert.ok(await page.isVisible('#' + id), id); assert.match(await page.textContent('#tpYear'), /^Year \d+/); assert.match(await page.textContent('#tpEra'), /Stone Age/);
+    for (const id of ['topbar', 'rail', 'legend']) assert.ok(await page.isVisible('#' + id), id); assert.ok(!(await page.isVisible('#drawer')), 'no panel covers the map until you ask'); const fill = await ev(() => { const r = document.getElementById('topbar').getBoundingClientRect(), d = document.getElementById('rail').getBoundingClientRect(); return { top: r.height, rail: d.width }; }); assert.ok(fill.top <= 40 && fill.rail <= 50, 'slim chrome'); assert.match(await page.textContent('#tpYear'), /^Year \d+/); assert.match(await page.textContent('#tpEra'), /Stone Age/);
   });
   await t('a balanced world starts with four nations, each with a king or queen', async () => {
     assert.equal((await world()).nations, 4); const rulers = await ev(() => __world.S.world.liveNations().map(n => __world.S.world.rulerLabel(n))); assert.ok(rulers.every(r => /^(King|Queen) /.test(r)), rulers.join()); assert.ok((await page.textContent('#tpNations')) === '4');
@@ -32,24 +32,24 @@ async function t(name, fn) { try { await fn(); passed++; console.log('  ok   ' +
     await page.selectOption('#layer', 'density'); assert.equal(await ev(() => __world.UIMap.layer), 'density'); await page.keyboard.press('1'); assert.equal(await ev(() => __world.UIMap.layer), 'terrain');
   });
   await t('hovering the map shows the location panel; clicking pins it; Escape unpins', async () => {
-    await page.mouse.move(600, 360); await page.waitForTimeout(250); assert.match(await page.textContent('#locTitle'), /^Location \(\d+, \d+\)/); assert.ok((await page.textContent('#locBody')).includes('GEOGRAPHY'));
-    await page.mouse.click(600, 360); await page.waitForTimeout(250); assert.match(await page.textContent('#locTitle'), /📌/); await page.keyboard.press('Escape'); await page.waitForTimeout(250); assert.ok(!(await page.textContent('#locTitle')).includes('📌'));
+    await page.mouse.move(600, 360); await page.waitForTimeout(250); assert.ok(await page.isVisible('#tip')); assert.match(await page.textContent('#tipTitle'), /^\(\d+, \d+\)/); assert.ok((await page.textContent('#tipBody')).includes('Terrain'));
+    await page.mouse.click(600, 360); await page.waitForTimeout(300); assert.ok(await page.isVisible('#win-place'), 'clicking a place opens the Place pane'); assert.match(await page.textContent('#locTitle'), /^Place \(\d+, \d+\)/); assert.ok((await page.textContent('#locBody')).includes('GEOGRAPHY')); await page.keyboard.press('Escape'); await page.waitForTimeout(200); assert.ok(!(await page.isVisible('#drawer')), 'Esc closes the panel');
   });
   await t('clicking inside a nation shows its government, ruler, military and language', async () => {
     const pos = await ev(() => { const w = __world.S.world, n = w.liveNations()[0], m = __world.UIMap, p = m.toScreen(n.capital.x + 0.5, n.capital.y + 0.5); return { x: p.x, y: p.y }; });
     await page.mouse.click(pos.x + 6, pos.y + 6); await page.waitForTimeout(300); const txt = await page.textContent('#locBody'); for (const k of ['NATION', 'Government', 'Ruler', 'MILITARY', 'Soldiers', 'LANGUAGE', 'Language']) assert.ok(txt.includes(k), k); await page.keyboard.press('Escape');
   });
   await t('time controls: pause, speed buttons, +1 day', async () => {
-    await page.click('#play'); assert.equal(await page.textContent('#play'), 'Resume'); const tk = (await world()).tick; await page.waitForTimeout(300); assert.equal((await world()).tick, tk, 'paused'); await page.click('#plusDay'); assert.equal((await world()).tick, tk + 8); await page.click('#play');
+    await page.click('#play'); assert.equal(await page.textContent('#play'), 'Resume'); const tk = (await world()).tick; await page.waitForTimeout(300); assert.equal((await world()).tick, tk, 'paused'); await page.click('[data-win=world]'); await page.click('#plusDay'); assert.equal((await world()).tick, tk + 8); await closeWin('world'); await page.click('#play');
     const s0 = await ev(() => __world.S.speedIdx); await page.click('#spFast'); assert.equal(await ev(() => __world.S.speedIdx), s0 + 1); await page.click('#spSlow'); assert.equal(await ev(() => __world.S.speedIdx), s0);
   });
   await t('daily news toasts appear and the chronicle lists events', async () => {
-    await ev(() => { const s = document.getElementById('speed'); s.value = 3; s.dispatchEvent(new Event('input')); }); await page.waitForSelector('.toast', { timeout: 15000 }); assert.ok((await page.textContent('.toast')).includes('Day')); assert.ok((await page.$$('#chronList .ch-e')).length >= 1);
+    await ev(() => { const s = document.getElementById('speed'); s.value = 3; s.dispatchEvent(new Event('input')); }); await page.waitForSelector('.toast', { timeout: 15000 }); assert.ok((await page.textContent('.toast')).includes('Day')); assert.ok((await page.textContent('#ticker')).length > 5, 'latest event ticker');
   });
   await t('windows open from the top bar, can be dragged, collapsed and closed', async () => {
-    await page.click('[data-win=nations]'); assert.ok(await page.isVisible('#win-nations')); assert.equal((await page.$$('#natTable tbody tr')).length, 4); const b0 = await page.locator('#win-nations').boundingBox();
-    await page.mouse.move(b0.x + 80, b0.y + 12); await page.mouse.down(); await page.mouse.move(b0.x + 200, b0.y + 90, { steps: 5 }); await page.mouse.up(); const b1 = await page.locator('#win-nations').boundingBox(); assert.ok(b1.x > b0.x + 80 && b1.y > b0.y + 40, 'dragged');
-    await page.dblclick('#win-nations .wh'); const h = await page.locator('#win-nations').boundingBox(); assert.ok(h.height < 60, 'collapsed'); await page.dblclick('#win-nations .wh'); await closeWin('nations'); assert.ok(!(await page.isVisible('#win-nations')));
+    await page.click('[data-win=nations]'); assert.ok(await page.isVisible('#win-nations')); assert.equal((await page.$$('#natTable tbody tr')).length, 4); await page.keyboard.press('c'); assert.ok(await page.isVisible('#win-charts') && !(await page.isVisible('#win-nations')), 'one panel at a time'); await page.keyboard.press('n'); assert.ok(await page.isVisible('#win-nations'), 'hotkey N opens nations');
+    const d = await ev(() => { const b = document.getElementById('drawerBody'); return { w: document.getElementById('drawer').offsetWidth, ok: getComputedStyle(b).overflowY === 'auto' }; }); assert.ok(d.ok); const g = await page.locator('#drawerGrip').boundingBox(); await page.mouse.move(g.x + 3, g.y + 300); await page.mouse.down(); await page.mouse.move(g.x + 123, g.y + 300, { steps: 5 }); await page.mouse.up(); assert.ok((await ev(() => document.getElementById('drawer').offsetWidth)) > d.w + 80, 'drawer can be resized');
+    await page.click('[data-win=charts]'); const sc = await ev(() => { const b = document.getElementById('drawerBody'); b.scrollTop = 400; return { top: b.scrollTop, over: b.scrollHeight > b.clientHeight }; }); assert.ok(sc.over && sc.top > 100, 'long panes scroll'); await page.click('#drawerClose'); assert.ok(!(await page.isVisible('#drawer')));
   });
   await t('the nations window compares countries and shows rulers, relations and wars', async () => {
     await page.click('[data-win=nations]'); await page.click('#natTable tbody tr:nth-child(2)'); await page.waitForTimeout(250); const d = await page.textContent('#natDetail'); for (const k of ['Rulers', 'Relations', 'Wars', 'approval']) assert.ok(d.includes(k), k); await closeWin('nations');
@@ -59,8 +59,8 @@ async function t(name, fn) { try { await fn(); passed++; console.log('  ok   ' +
     const names = await page.$$eval('#langNations tbody tr', rows => rows.map(r => r.children[1].textContent)); assert.ok(new Set(names).size >= 3, 'different languages: ' + names.join()); await page.evaluate(() => __world.playWord([2, 5, 9])); await closeWin('lang');
   });
   await t('every other window renders (economy, progress, society with wars, news, charts)', async () => {
-    for (const id of ['econ', 'infra', 'soc', 'news', 'charts']) { await page.click('[data-win=' + id + ']'); await page.waitForTimeout(300); assert.ok(await page.isVisible('#win-' + id), id); }
-    assert.match(await page.textContent('#infraHead'), /Infrastructure is at/); assert.ok((await page.textContent('#warList')).length > 5); assert.ok((await page.$$('#win-charts canvas')).length >= 10);
+    for (const id of ['econ', 'infra', 'soc', 'news', 'charts']) { await page.click('[data-win=' + id + ']'); await page.waitForTimeout(300); assert.ok(await page.isVisible('#win-' + id), id); const fits = await ev(() => { const b = document.getElementById('drawerBody'); return b.scrollWidth <= b.clientWidth + 2; }); assert.ok(fits, id + ' pane has no horizontal overflow'); }
+    await page.click('[data-win=infra]'); assert.match(await page.textContent('#infraHead'), /Infrastructure is at/); await page.click('[data-win=soc]'); assert.ok((await page.textContent('#warList')).length > 5); await page.click('[data-win=charts]'); assert.ok((await page.$$('#win-charts canvas')).length >= 10);
     for (const id of ['econ', 'infra', 'soc', 'news', 'charts']) await closeWin(id);
   });
   await t('inventions raise the age and appear in the progress window', async () => {
@@ -87,10 +87,10 @@ async function t(name, fn) { try { await fn(); passed++; console.log('  ok   ' +
   });
   await t('war and politics reach the screen: a declared war shows on the map list, in the news and in the location panel', async () => {
     await ev(() => { const w = __world.S.world, [a, b] = w.liveNations(); w.declareWar(a, b, 'test'); w.census(); w.assignSoldiers(); w.warTick(); __world.renderPanels(true); });
-    await page.click('[data-win=soc]'); await page.waitForTimeout(300); assert.ok((await page.textContent('#warList')).includes('vs')); await closeWin('soc'); assert.ok((await page.textContent('#tpWars')) !== '0'); assert.ok((await page.textContent('#chronList')).includes('declares war'));
+    await page.click('[data-win=soc]'); await page.waitForTimeout(300); assert.ok((await page.textContent('#warList')).includes('vs')); await closeWin('soc'); assert.ok((await page.textContent('#tpWars')) !== '0'); assert.ok(await ev(() => __world.S.world.events.some(e => e.text.includes('declares war'))));
   });
   await t('H hides the panels for a clean map, and shows them again', async () => {
-    await page.keyboard.press('h'); assert.ok(!(await page.isVisible('#timePanel'))); await page.keyboard.press('h'); assert.ok(await page.isVisible('#timePanel'));
+    await page.keyboard.press('h'); assert.ok(!(await page.isVisible('#topbar'))); await page.keyboard.press('h'); assert.ok(await page.isVisible('#topbar'));
   });
   await t('extinction shows the banner and a new world can be started', async () => {
     await ev(() => { const w = __world.S.world; w.people.forEach(p => { p.health = -1; }); for (let i = 0; i < 3; i++) w.step(); __world.renderPanels(true); }); await page.waitForTimeout(300); assert.ok(await page.isVisible('#banner')); await page.click('#again'); await page.waitForTimeout(300); assert.ok(!(await page.isVisible('#banner'))); assert.ok((await world()).people > 20);

@@ -14,7 +14,10 @@ Open `index.html` — that's it. (`docs/world.png` is a screenshot.)
 - **War**: armies, tech multipliers, tension, declarations, battles with real casualties, conquest, truces, tribute.
 
 ## Using it
-Full-screen map: **drag** to pan, **wheel** to zoom, **WASD** pan, **F** fit, **1–7** map layers (terrain, political, language, government, …), **H** hide panels, click to pin a location or inspect a person. Floating windows (top bar) can be dragged, collapsed and closed: world & scenarios, nations, person inspector (brain + decision risks), languages, economy, progress, society, news, charts, tools (export/import brains, library, CSV, notable people).
+The map is the whole screen. The interface is a slim top bar (year, era, people, nations, wars, speed, map layer), a left icon rail and **one** side panel that opens from the rail (only one at a time, always scrollable, drag its edge to resize, Esc closes it). Hovering the map shows a small tooltip; clicking a person, place or nation opens its panel; the latest event runs along the bottom.
+
+**Drag** pan · **wheel** zoom · **WASD** pan · **F** fit · **1–7** map layers · **Space** pause · **< >** speed · **H** hide the interface · **?** help.
+Panels by key: **G** world (time, new world, god powers) · **N** nations · **P** person (brain, decisions, risks) · **L** languages · **E** economy · **R** progress · **O** society · **J** news · **C** charts · **T** tools (export/import brains, library, CSV).
 
 ## Speed: Rust / WebAssembly kernels
 Hot loops live in `rust/src/lib.rs` (no_std, no dependencies): SIMD neural-net forward pass, the tile scan, and the neighbour grid. The compiled module is embedded as base64 (`js/kernels_wasm.js`) so it works from `file://`. If WebAssembly is unavailable everything falls back to the pure-JS reference code; unit tests check the two paths agree. Roughly **1.7x** faster overall (`node tools/bench.js`, `NOWASM=1` for the JS path).

@@ -53,8 +53,8 @@
   const classify = ls => ls.some(l => l.kind === 'era') ? 'era' : ls.some(l => l.kind === 'tech') ? 'tech' : ls.some(l => l.kind === 'bad') ? 'bad' : '';
   function showToast(m) {
     const box = $('toasts'), el = document.createElement('div'); el.className = 'toast' + (m.kind ? ' t-' + m.kind : ''); S.toastCount++;
-    el.innerHTML = `<h4>${m.head}</h4>` + m.lines.map(l => `<div class="l l-${l.kind}">${l.icon} ${l.text}</div>`).join(''); box.appendChild(el);
-    while (box.children.length > 3) box.removeChild(box.firstChild);
+    const shown = m.lines.slice(0, 4); el.innerHTML = `<h4>${m.head}</h4>` + shown.map(l => `<div class="l l-${l.kind}">${l.icon} ${l.text}</div>`).join('') + (m.lines.length > 4 ? `<div class="l dimtxt">+ ${m.lines.length - 4} more in News</div>` : ''); box.appendChild(el);
+    while (box.children.length > 2) box.removeChild(box.firstChild);
     setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 450); }, m.kind === 'tech' || m.kind === 'era' ? 7500 : 4800);
   }
   function flushToasts(now) {
@@ -154,8 +154,18 @@
     $('eraProg').textContent = (nx ? `Knowledge ${w.K.toFixed(0)} / ${nx.at}  →  ${nx.name}  (${Math.min(100, (w.K - e.at) / (nx.at - e.at) * 100).toFixed(0)}%)` : `Knowledge ${w.K.toFixed(0)}: the modern age`) + ` · ${w.inventions.length}/${Civ.INVENTIONS.length} inventions`;
   }
   const lr = (a, b) => `<div class="lp-r"><span>${a}</span><span>${b}</span></div>`;
-  function renderLoc() {
-    const w = S.world, hv = UIMap.hover, p = S.pin || (hv ? { x: Math.floor(hv.x), y: Math.floor(hv.y) } : null); if (!p || p.x < 0 || p.y < 0 || p.x >= Civ.W || p.y >= Civ.H) return;
+  const inMap = p => p && p.x >= 0 && p.y >= 0 && p.x < Civ.W && p.y < Civ.H;
+  function renderTip() {                                                                         // small hover tooltip next to the cursor
+    const tip = $('tip'), hv = UIMap.hover, m = UIMap.mouse; if (!hv || !m || S.tool !== 'inspect' || !inMap({ x: Math.floor(hv.x), y: Math.floor(hv.y) })) { tip.style.display = 'none'; return; }
+    const w = S.world, x = Math.floor(hv.x), y = Math.floor(hv.y), i = y * Civ.W + x, n = w.nations[w.owner[i]], bi = w.bGrid[i], b = bi >= 0 ? w.buildings[bi] : null;
+    let near = 0; for (const q of w.people) if (Math.abs(q.x - hv.x) < 3 && Math.abs(q.y - hv.y) < 3) near++;
+    let h = lr('Terrain', TERR[w.terrain[i]] + (w.road[i] ? ' · road' : '') + (w.farm[i] ? ' · farm' : '')); if (b && b.type) h += lr('Building', b.type); if (near) h += lr('People nearby', near);
+    if (n) h += lr('Nation', `<span class="swatch" style="background:${n.color}"></span><span class="nm">${n.name}</span>`) + lr('Ruler', w.rulerLabel(n)) + lr('Language', n.lang.name || '—');
+    $('tipTitle').textContent = `(${x}, ${y})`; $('tipBody').innerHTML = h; tip.style.display = 'block';
+    const r = tip.getBoundingClientRect(); tip.style.left = Math.min(m.x + 16, innerWidth - r.width - 8) + 'px'; tip.style.top = Math.min(m.y + 14, innerHeight - r.height - 8) + 'px';
+  }
+  function renderLoc() {                                                                         // full details of the pinned place (Place pane)
+    const w = S.world, p = S.pin; if (!inMap(p)) { $('locTitle').textContent = 'Click the map'; $('locBody').innerHTML = '<span class="dimtxt">Click any spot on the map to pin it here.</span>'; return; }
     const i = p.y * Civ.W + p.x, t = w.terrain[i], n = w.nations[w.owner[i]], bi = w.bGrid[i], b = bi >= 0 ? w.buildings[bi] : null; let h = '<div class="lp-h">GEOGRAPHY</div>' + lr('Terrain', TERR[t] + (w.road[i] ? ' (road)' : '') + (w.farm[i] ? ' (farm)' : ''));
     if (w.foodMax[i]) h += lr('Food', `${w.food[i].toFixed(1)} / ${w.foodMax[i].toFixed(0)}`); if (w.woodMax[i]) h += lr('Wood', w.wood[i].toFixed(1)); if (w.stoneMax[i]) h += lr('Stone', w.stone[i].toFixed(1)); if (b && b.type) h += lr('Building', `${b.type}${b.type === 'house' ? ' (tier ' + b.tier + ')' : ''}${b.nation && w.nations[b.nation] ? ' · ' + w.nations[b.nation].name : ''}`);
     if (n) {
@@ -166,9 +176,9 @@
       h += '<div class="lp-h">LANGUAGE</div>' + lr('Language', n.lang.name || '—') + lr('Greeting', `<span class="word" style="font-size:12px">${n.lang.greet}</span>`) + lr('Agreement', pct(w.languageAgreement(n.id)));
       const ev = w.events.filter(e => e.text.includes(n.name)).slice(-3).reverse(); if (ev.length) h += '<div class="lp-h">RECENT HISTORY</div>' + ev.map(e => `<div class="dimtxt">[Y${e.year}] ${e.text}</div>`).join('');
     } else h += '<div class="lp-h">NATION</div>' + lr('Unclaimed', t >= 2 ? 'free land' : 'open water');
-    $('locTitle').textContent = `Location (${p.x}, ${p.y})${S.pin ? ' 📌' : ''}`; $('locBody').innerHTML = h;
+    $('locTitle').textContent = `Place (${p.x}, ${p.y})`; $('locBody').innerHTML = h;
   }
-  function renderChronicle() { const w = S.world, ev = w.events.slice(-9).reverse(); $('chronList').innerHTML = ev.map(e => `<div class="ch-e ${e.kind}"><span class="y">${e.year.toLocaleString()} CE</span> ${e.text}</div>`).join(''); }
+  function renderChronicle() { const ev = S.world.events, e = ev[ev.length - 1], t = $('ticker'); if (!e) { t.textContent = ''; return; } const txt = `${e.year.toLocaleString()} CE · ${e.text}`; if (t.textContent !== txt) { t.textContent = txt; t.className = e.kind || ''; } }
   function renderLegend() {
     const w = S.world, L = UIMap.layer; let key = '', html = '';
     if (L === 'political') html = w.liveNations().map(n => `<span><i style="background:${n.color}"></i>${n.name}</span>`).join('');
@@ -219,9 +229,9 @@
   }
 
   function renderPanels(force) {
-    renderTime(); renderLoc(); renderChronicle(); renderLegend(); const w = S.world, open = id => force || Win.isOpen(id);
+    renderTime(); renderTip(); renderChronicle(); renderLegend(); const w = S.world, open = id => force || Win.isOpen(id); if (open('place')) renderLoc();
     if (open('person')) renderPerson(); if (open('lang')) renderLang(); if (open('econ')) renderEcon(); if (open('infra')) renderInfra(); if (open('soc')) { renderSoc(); renderWars(); } if (open('news')) renderLog();
-    if (open('charts')) renderCommon(); if (open('nations')) renderNations(); if (open('tools')) { renderNotables(); renderLib(); } else renderLog();
+    if (open('charts')) renderCommon(); if (open('nations')) renderNations(); if (open('tools')) { renderNotables(); renderLib(); }
     if (!w.people.length) { $('banner').style.display = 'flex'; $('bannerText').textContent = `Humanity went extinct in year ${Math.floor(w.year)} (${Civ.ERAS[w.era].name})`; }
   }
 
@@ -239,6 +249,7 @@
   }
 
   // ---------- input
+  UIMap.onHover = () => renderTip();
   UIMap.onClick = (x, y) => {
     const w = S.world, s = UIMap.cam.s, tx = Math.floor(x), ty = Math.floor(y);
     if (S.tool === 'bloom') { w.bloom(tx, ty, 7); w.log('A blessing makes the land bloom', 'first'); return; }
@@ -248,9 +259,9 @@
     let best = null, bd = Math.max(1.0, 9 / s); for (const q of w.people) { const d = Math.hypot(q.x + 0.5 - x, q.y + 0.5 - y); if (d < bd) { bd = d; best = q; } }
     if (best) { selectPerson(best, false); S.pin = { x: tx, y: ty }; }
     else { S.pin = S.pin && S.pin.x === tx && S.pin.y === ty ? null : { x: tx, y: ty }; }
-    const nid = w.owner[ty * Civ.W + tx]; if (nid) S.natSel = nid; renderPanels();
+    const nid = w.owner[ty * Civ.W + tx]; if (nid) S.natSel = nid; if (!best) { if (S.pin) Win.open('place'); else if (Win.isOpen('place')) Win.close('place'); } renderPanels(true);
   };
-  const spd = () => { S.speedIdx = +$('speed').value; $('speedV').textContent = SPEEDS[S.speedIdx] + ' ticks/frame'; };
+  const spd = () => { S.speedIdx = +$('speed').value; $('speedV').textContent = SPEEDS[S.speedIdx] + ' ticks/frame'; $('spLabel').textContent = '×' + SPEEDS[S.speedIdx]; };
   function setSpeed(d) { $('speed').value = Math.max(0, Math.min(SPEEDS.length - 1, +$('speed').value + d)); spd(); }
   function togglePause() { S.paused = !S.paused; $('play').textContent = S.paused ? 'Resume' : 'Pause'; }
   $('speed').oninput = spd; spd(); $('spSlow').onclick = () => setSpeed(-1); $('spFast').onclick = () => setSpeed(1); $('play').onclick = togglePause;
@@ -276,15 +287,17 @@
   $('libSave').onclick = () => { const p = S.sel; if (!p) { alert('Select a person on the map first.'); return; } lib.push({ name: $('libName').value.trim() || `${p.name} (gen ${p.gen})`, note: `${p.name}, generation ${p.gen}, ${(w => (w.nations[p.nation] || {}).name)(S.world)}`, brain: p.brain.toJSON() }); $('libName').value = ''; saveLib(); renderLib(); };
   $('lib').addEventListener('click', e => { const bt = e.target.closest('button'); if (!bt) return; const i = +bt.dataset.i, b = lib[i]; if (bt.dataset.a === 'del') { lib.splice(i, 1); saveLib(); renderLib(); } else if (bt.dataset.a === 'seed') newWorld({ brainJson: b.brain }); else if (bt.dataset.a === 'dl') download(JSON.stringify(b.brain), b.name.replace(/\W+/g, '_') + '.json'); });
   $('csv').onclick = () => { const h = S.world.stats; if (!h.length) return; const keys = ['year', 'pop', 'houses', 'farms', 'K', 'era', 'nations', 'wars', 'dicts', 'str', 'int', 'hard', 'fert', 'gen', 'age', 'joy', 'stress', 'anger', 'sick', 'crimes', 'arrests', 'coin', 'gini', 'treasury', 'gdp', 'agree', 'vocab', 'infra', 'inventions', 'roads']; download(keys.join(',') + '\n' + h.map(r => keys.map(k => typeof r[k] === 'number' ? +r[k].toFixed(4) : (r[k] ?? '')).join(',')).join('\n'), 'living-world-history.csv'); };
+  const DRAWER_KEYS = { g: 'world', n: 'nations', p: 'person', l: 'lang', e: 'econ', r: 'infra', o: 'soc', j: 'news', c: 'charts', t: 'tools' };
   window.addEventListener('keydown', e => {
     const t = (e.target || {}).tagName; if (t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA') return; const k = e.key;
     if (k >= '1' && k <= '7') setLayer(UIMap.layers[+k - 1][0]); else if (k === ' ') { e.preventDefault(); togglePause(); } else if (k === '.' || k === '>') setSpeed(1); else if (k === ',' || k === '<') setSpeed(-1);
-    else if (k === 'f' || k === 'F') UIMap.fit(); else if (k === 'h' || k === 'H') toggleHud(); else if (k === 'Escape') { S.pin = null; S.sel = null; UIMap.sel = null; }
+    else if (k === 'f' || k === 'F') UIMap.fit(); else if (k === 'h' || k === 'H') toggleHud(); else if (k === 'Escape') { if (Win.cur) Win.close(); else { S.pin = null; S.sel = null; UIMap.sel = null; } $('help').classList.remove('on'); }
+    else if (k === '?') $('help').classList.toggle('on'); else if (DRAWER_KEYS[k.toLowerCase()] && !e.ctrlKey && !e.metaKey && !e.altKey) Win.toggle(DRAWER_KEYS[k.toLowerCase()]);
   });
 
   // ---------- windows
-  document.querySelectorAll('#sources section').forEach(sec => Win.make(sec.dataset.win, sec.dataset.title, sec, { x: +sec.dataset.x, y: +sec.dataset.y, w: +sec.dataset.w, h: +sec.dataset.h }));
-  document.querySelectorAll('#winBtns button').forEach(b => b.onclick = () => Win.toggle(b.dataset.win)); Win.onOpen = id => { renderPanels(true); if (id === 'tools') refreshIO(); };
+  document.querySelectorAll('#sources section').forEach(sec => Win.make(sec.dataset.win, sec.dataset.title, sec, { w: +sec.dataset.w }));
+  document.querySelectorAll('#rail button').forEach(b => b.onclick = () => Win.toggle(b.dataset.win)); $('ticker').onclick = () => Win.open('news'); $('helpBtn').onclick = () => $('help').classList.toggle('on'); Win.onOpen = id => { renderPanels(true); if (id === 'tools') refreshIO(); };
   UIMap.init($('map'), S); (G.Kernels ? G.Kernels.ready : Promise.resolve()).then(() => { newWorld(); requestAnimationFrame(frame); });   // the Rust kernels compile asynchronously in browsers
   G.__world = { S, newWorld, renderPanels, playWord, UIMap, Win, SCENARIOS, selectPerson };
 })(window);

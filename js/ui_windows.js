@@ -1,29 +1,29 @@
-// Floating windows: draggable by their title bar, closable, collapsible, brought to the front on click, positions remembered.
+// One side drawer with a pane per topic (opened from the icon rail or a hotkey). Replaces the old pile of floating windows:
+// only one pane is open at a time, it always scrolls, its width is resizable and remembered, and Esc closes it.
 (function (G) {
-  const Win = { wins: {}, z: 30 }, root = () => document.getElementById('wins');
-  const load = id => { try { return JSON.parse(localStorage.getItem('win:' + id) || 'null'); } catch (e) { return null; } };
-  const save = id => { const w = Win.wins[id]; if (!w) return; const r = w.el.getBoundingClientRect(); try { localStorage.setItem('win:' + id, JSON.stringify({ x: r.left, y: r.top, w: r.width, h: r.height, open: w.open, min: w.min })); } catch (e) { /* storage full or blocked */ } };
+  const Win = { wins: {}, cur: null }, $ = id => document.getElementById(id);
+  const wkey = id => 'drawerW:' + id, getW = (id, d) => { try { return +localStorage.getItem(wkey(id)) || d; } catch (e) { return d; } };
   Win.make = function (id, title, body, o = {}) {
-    const saved = load(id) || {}, el = document.createElement('div'); el.className = 'win'; el.id = 'win-' + id; el.style.display = 'none';
-    const x = Math.min(Math.max(0, saved.x !== undefined ? saved.x : o.x || 80), Math.max(0, innerWidth - 140)), y = Math.min(Math.max(46, saved.y !== undefined ? saved.y : o.y || 80), Math.max(46, innerHeight - 60));
-    el.style.left = x + 'px'; el.style.top = y + 'px'; el.style.width = (saved.w || o.w || 380) + 'px'; el.style.height = (saved.h || o.h || 420) + 'px';
-    el.innerHTML = `<div class="wh"><span class="wt">${title}</span><span class="wbtn" data-a="min" title="collapse">–</span><span class="wbtn" data-a="close" title="close">×</span></div><div class="wb"></div>`;
-    el.querySelector('.wb').appendChild(body); root().appendChild(el);
-    const w = Win.wins[id] = { el, id, open: false, min: !!saved.min, title }; if (w.min) el.classList.add('min');
-    const head = el.querySelector('.wh'); let drag = null;
-    head.addEventListener('mousedown', e => { if (e.target.dataset.a) return; Win.front(id); const r = el.getBoundingClientRect(); drag = { dx: e.clientX - r.left, dy: e.clientY - r.top }; e.preventDefault(); });
-    window.addEventListener('mousemove', e => { if (!drag) return; el.style.left = Math.min(Math.max(-el.offsetWidth + 80, e.clientX - drag.dx), innerWidth - 60) + 'px'; el.style.top = Math.min(Math.max(46, e.clientY - drag.dy), innerHeight - 30) + 'px'; });
-    window.addEventListener('mouseup', () => { if (drag) { drag = null; save(id); } });
-    el.addEventListener('mousedown', () => Win.front(id)); el.addEventListener('mouseup', () => save(id));
-    head.addEventListener('click', e => { const a = e.target.dataset.a; if (a === 'close') Win.close(id); else if (a === 'min') { w.min = !w.min; el.classList.toggle('min', w.min); save(id); } });
-    head.addEventListener('dblclick', e => { if (!e.target.dataset.a) { w.min = !w.min; el.classList.toggle('min', w.min); save(id); } });
-    if (saved.open || o.open) Win.open(id); return w;
+    const pane = document.createElement('div'); pane.className = 'pane'; pane.id = 'win-' + id; pane.style.display = 'none'; pane.appendChild(body);
+    $('drawerBody').appendChild(pane); Win.wins[id] = { id, el: pane, title, open: false, w: o.w || 380 }; return Win.wins[id];
   };
-  Win.front = id => { const w = Win.wins[id]; if (w) w.el.style.zIndex = ++Win.z; };
-  Win.open = id => { const w = Win.wins[id]; if (!w) return; w.open = true; w.el.style.display = 'block'; Win.front(id); Win.sync(id); save(id); if (Win.onOpen) Win.onOpen(id); };
-  Win.close = id => { const w = Win.wins[id]; if (!w) return; w.open = false; w.el.style.display = 'none'; Win.sync(id); save(id); };
-  Win.toggle = id => { const w = Win.wins[id]; if (w) (w.open ? Win.close : Win.open)(id); };
+  const fit = w => Math.max(300, Math.min(w, innerWidth - 70));
+  Win.open = id => {
+    const w = Win.wins[id]; if (!w) return; if (Win.cur && Win.cur !== id) { const c = Win.wins[Win.cur]; c.open = false; c.el.style.display = 'none'; Win.sync(Win.cur); }
+    Win.cur = id; w.open = true; w.el.style.display = 'block'; $('drawerTitle').textContent = w.title; $('drawer').style.width = fit(getW(id, w.w)) + 'px'; document.body.classList.add('drawer-open'); $('drawerBody').scrollTop = 0;
+    Win.sync(id); if (Win.onOpen) Win.onOpen(id);
+  };
+  Win.close = id => { id = id || Win.cur; const w = Win.wins[id]; if (!w) return; w.open = false; w.el.style.display = 'none'; if (Win.cur === id) { Win.cur = null; document.body.classList.remove('drawer-open'); } Win.sync(id); };
+  Win.toggle = id => (Win.isOpen(id) ? Win.close : Win.open)(id);
   Win.isOpen = id => !!(Win.wins[id] && Win.wins[id].open);
-  Win.sync = id => { document.querySelectorAll(`[data-win="${id}"]`).forEach(b => b.classList.toggle('on', !!(Win.wins[id] && Win.wins[id].open))); };
+  Win.sync = id => document.querySelectorAll(`#rail [data-win="${id}"]`).forEach(b => b.classList.toggle('on', Win.isOpen(id)));
+  // drag the right edge to resize
+  document.addEventListener('DOMContentLoaded', () => {
+    const grip = $('drawerGrip'); let drag = null; if (!grip) return;
+    grip.addEventListener('mousedown', e => { drag = { x: e.clientX, w: $('drawer').offsetWidth }; document.body.classList.add('resizing'); e.preventDefault(); });
+    window.addEventListener('mousemove', e => { if (drag) $('drawer').style.width = fit(drag.w + e.clientX - drag.x) + 'px'; });
+    window.addEventListener('mouseup', () => { if (!drag) return; drag = null; document.body.classList.remove('resizing'); if (Win.cur) try { localStorage.setItem(wkey(Win.cur), $('drawer').offsetWidth); } catch (e) { } });
+    $('drawerClose').onclick = () => Win.close();
+  });
   G.Win = Win;
 })(window);
