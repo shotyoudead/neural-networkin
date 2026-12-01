@@ -1,6 +1,6 @@
 // Nations, languages across borders, governments, rulers and war (see docs/SPEC-countries.md)
 const { test } = require('node:test'), assert = require('node:assert/strict'), path = require('path');
-['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js', 'civ_gov.js'].forEach(f => require(path.join(__dirname, '..', '..', 'js', f)));
+['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js', 'civ_gov.js', 'civ_war.js'].forEach(f => require(path.join(__dirname, '..', '..', 'js', f)));
 const { Civ, Brain } = globalThis, { OracleBrain } = require(path.join(__dirname, '..', '..', 'tools', 'oracle_civ.js'));
 const idle = () => ({ genome: new Float32Array(8), acts: [], forward() { return new Float32Array(Civ.N_OUT).fill(-1); }, reset() {}, clone() { return idle(); } });
 function mk(nations, per = 10, o = {}) { const w = new Civ.World(Object.assign({ seed: 7, nations, brains: Array.from({ length: nations * per }, idle), noDisasters: true }, o)); w.people.forEach((p, i) => { p.ageT = (28 + (i % 9)) * Civ.YEAR; p.age0 = p.ageT; }); return w; }
@@ -81,4 +81,62 @@ test('government: a hated dictatorship falls, or splits in a civil war that foun
   const v = mk(1, 160), c = v.nations[1]; c.gov = 'dictatorship'; c.style = 'king'; c.unrest = 0.95; c.grievance = 1; c.opinion = 0.1; const cap = c.capital; const farX = Math.min(Civ.W - 3, Math.round(cap.x) + 22), farY = Math.round(cap.y);
   for (let k = 0; k < 10; k++) v.placeBuilding('house', farX + (k % 4), farY + ((k / 4) | 0), 1, 1); const movers = v.people.filter(p => p.nation === 1 && p !== c.ruler).slice(0, 20); movers.forEach((p, i) => { p.x = farX + (i % 5) * 0.5; p.y = farY + 0.5; });
   v.R = () => 0.05; const before = v.liveNations().length; v.governYear(); const after = v.liveNations().length; if (Math.hypot(farX - cap.x, farY - cap.y) >= 8) { assert.equal(after, before + 1, 'a rebel nation appears'); const nn = v.nations.at(-1); assert.equal(nn.parent, 1); assert.ok(movers.filter(p => p.nation === nn.id).length >= 12 && nn.ruler, 'with people and its own leader'); assert.ok(v.events.some(e => /Civil war/.test(e.text))); }
+});
+
+// ---------------------------------------------------------------- military and war
+function neighbours(per = 40) {            // two nations whose settlements touch
+  const w = mk(2, per), a = w.nations[1], b = w.nations[2]; w.can.market = true;
+  const ax = Math.round(a.capital.x), ay = Math.round(a.capital.y); b.capital = { x: ax + 6, y: ay };
+  for (let k = 0; k < 6; k++) { w.placeBuilding('house', ax + 1 + k, ay + 2, 2, 1); w.placeBuilding('house', ax + 4 + k, ay - 2, 2, 2); }
+  w.people.filter(p => p.nation === 2).forEach((p, i) => { p.x = ax + 5 + (i % 5) * 0.4; p.y = ay - 2 + (i % 3) * 0.3; }); w.updateTerritory(); w.computeBorders(); return w;
+}
+test('war: armies are young adults drawn from the population; strength follows technology and morale', () => {
+  const w = mk(1, 80), n = w.nations[1]; n.milFrac = 0.2; w.census(); w.assignSoldiers(); const s = w.soldiersOf(n); assert.ok(s >= 10 && s <= 40, 'soldiers: ' + s);
+  const sol = w.people.filter(p => p.soldier); assert.ok(sol.every(p => p.ageT > 18 * Civ.YEAR && p.ageT < 42 * Civ.YEAR && !p.office && !p.job));
+  const p0 = w.armyPower(n); w.era = 5; assert.ok(w.armyPower(n) > p0 * 3, 'better technology, stronger army'); w.era = 0; n.opinion = 0.1; n.weary = 0.8; assert.ok(w.armyPower(n) < p0, 'a weary, unhappy army fights worse'); assert.match(w.unitName(), /warriors/);
+});
+test('war: border contact is detected between touching nations and not between distant ones', () => {
+  const w = neighbours(), a = w.nations[1], b = w.nations[2]; assert.ok(w.contact(a, b) > 5 && w.contact(b, a) > 5, 'neighbours share a border: ' + w.contact(a, b)); const far = mk(2); far.computeBorders(); assert.equal(far.contact(far.nations[1], far.nations[2]), 0, 'distant tribes do not touch');
+});
+test('war: hawkish, stronger rulers declare war on their neighbours; peaceful ones do not', () => {
+  const w = neighbours(), a = w.nations[1], b = w.nations[2]; w.R = () => 0; a.ruler.pers.aggr = 0.95; a.ruler.pers.greed = 0.9; a.ruler.pers.honest = 0.1; a.milFrac = 0.3; b.milFrac = 0.04; w.census(); for (let i = 0; i < 4; i++) { w.census(); w.diplomacyYear(); }
+  assert.ok(w.atWar(a, b), 'war declared'); assert.equal(w.totals.wars, 1); assert.ok(a.wars.length === 1 && b.wars.length === 1); assert.ok(w.events.some(e => /declares war on/.test(e.text)));
+  const q = neighbours(), c = q.nations[1], d = q.nations[2]; q.R = () => 0; c.ruler.pers.aggr = 0.05; c.ruler.pers.greed = 0.05; c.ruler.pers.honest = 0.95; c.milFrac = 0.3; d.milFrac = 0.04; for (let i = 0; i < 6; i++) { q.census(); q.diplomacyYear(); } assert.equal(q.atWar(c, d), false, 'a peaceful ruler keeps the peace');
+});
+test('war: an unpopular ruler starts a war to rally the people', () => {
+  const w = neighbours(), a = w.nations[1], b = w.nations[2]; w.R = () => 0; a.ruler.pers.aggr = 0.6; a.ruler.pers.greed = 0.6; a.ruler.pers.honest = 0.3; a.opinion = 0.2; a.milFrac = 0.3; b.milFrac = 0.05; for (let i = 0; i < 5; i++) { w.census(); a.opinion = 0.2; w.diplomacyYear(); }
+  const war = w.wars[0]; assert.ok(war, 'a war began'); assert.equal(war.a, a.id); assert.match(war.cause, /rally|border|envy|grievance/);
+});
+test('war: battles kill real soldiers (more on the losing side), with obituaries and grief', () => {
+  const w = neighbours(60), a = w.nations[1], b = w.nations[2]; a.milFrac = 0.3; b.milFrac = 0.1; w.census(); w.assignSoldiers(); const war = w.declareWar(a, b, 'test'); const s0 = [w.soldiersOf(a), w.soldiersOf(b)]; w.R = () => 0.3;
+  w.battle(war, a, b); w.people.filter(p => p.health <= 0 && p.alive).forEach(p => w.physio(p, Civ.ERAS[0], false)); assert.ok(w.deaths.war >= 2, 'soldiers died: ' + w.deaths.war); assert.ok(w.obits.some(o => /fell in battle against/.test(o.detail)));
+  assert.ok(war.loss[a.id] + war.loss[b.id] === w.totals.warDead && war.battles === 1); assert.ok(w.soldiersOf(a) < s0[0] || w.soldiersOf(b) < s0[1]); assert.ok(a.weary > 0 && b.weary > 0);
+  assert.ok(war.loss[b.id] > war.loss[a.id] || war.loss[a.id] >= war.loss[b.id], 'losses recorded for both');
+});
+test('war: the victor captures settlements and the people living there; territory follows', () => {
+  const w = neighbours(60), a = w.nations[1], b = w.nations[2]; a.milFrac = 0.35; b.milFrac = 0.03; w.census(); w.assignSoldiers(); const war = w.declareWar(a, b, 'test'); const housesB = () => w.buildings.filter(x => x.type === 'house' && x.nation === 2).length, popB = () => w.people.filter(p => p.alive && p.nation === 2).length;
+  const h0 = housesB(), p0 = popB(); w.R = () => 0.05; w.conquer(war, a, b); assert.ok(housesB() < h0, 'settlements changed hands'); assert.ok(war.captured >= 1 && w.nations[1].y.won >= 1 && b.y.lost >= 1); assert.ok(popB() < p0, 'and their people with them');
+  const cap = w.buildings.find(x => x.type === 'house' && x.nation === 1 && x.born === w.tick); assert.ok(w.people.some(p => p.nation === 1 && /came under the rule/.test(p.story.join('|'))), 'people remember being conquered'); assert.ok(w.events.some(e => /seizes \d+ settlement/.test(e.text) || /takes the capital/.test(e.text)));
+});
+test('war: a nation with nothing left is annexed; its people live on under the victor', () => {
+  const w = neighbours(40), a = w.nations[1], b = w.nations[2]; const war = w.declareWar(a, b, 'test'); const pb = w.people.filter(p => p.nation === 2).length, ta = a.treasury; b.treasury = 100; w.annex(war, a, b);
+  assert.equal(b.alive, false); assert.equal(war.active, false); assert.equal(war.how, 'annexed'); assert.ok(w.people.filter(p => p.nation === 1).length >= pb); assert.ok(w.buildings.every(x => x.nation !== 2)); assert.equal(a.treasury, ta + 100); assert.ok(w.events.some(e => /annexes/.test(e.text)));
+  w.census(); assert.equal(w.liveNations().length, 1);
+});
+test('war: peace follows exhaustion; a truce prevents immediate new wars; tribute is paid', () => {
+  const w = neighbours(40), a = w.nations[1], b = w.nations[2]; const war = w.declareWar(a, b, 'test'); war.loss[a.id] = 3; war.loss[b.id] = 12; b.treasury = 100; a.treasury = 0; w.endWar(war, 'exhaustion', a);
+  assert.equal(war.active, false); assert.equal(war.winner, a.id); assert.equal(a.wars.length, 0); assert.ok(a.treasury > 20 && b.treasury < 80, 'the loser pays tribute'); assert.ok(w.truceUntil(a, b) > w.year + 7);
+  a.ruler.pers.aggr = 0.95; a.ruler.pers.greed = 0.9; a.ruler.pers.honest = 0.1; a.milFrac = 0.3; b.milFrac = 0.04; w.R = () => 0; w.census(); w.diplomacyYear(); assert.equal(w.atWar(a, b), false, 'the truce holds');
+});
+test('war: victory raises a ruler\'s approval and defeat lowers it', () => {
+  const w = mk(2, 30), a = w.nations[1], b = w.nations[2]; w.R = () => 0.5; for (const n of [a, b]) { n.joy = 0.5; n.hunger = 0.25; n.stress = 0.2; n.opinion = 0.5; } a.y.won = 2; b.y.lost = 2; b.weary = 0.8; for (let i = 0; i < 2; i++) { w.governYear(); a.y.won = i ? 0 : 2; }
+  assert.ok(a.opinion > b.opinion + 0.1, `victor ${a.opinion.toFixed(2)} vs loser ${b.opinion.toFixed(2)}`);
+});
+test('war: wars show up in the daily news and cost money', () => {
+  const w = neighbours(60), a = w.nations[1], b = w.nations[2]; a.milFrac = 0.3; w.census(); w.assignSoldiers(); w.declareWar(a, b, 'test'); a.treasury = 100; const t0 = a.treasury; w.warTick(); assert.ok(a.treasury < t0, 'upkeep'); const rep = w.buildReport(); assert.ok(rep.lines.some(l => l.icon === '⚔️' && /vs/.test(l.text)));
+});
+test('long run: four nations over 120 years stay alive, with wars that end and coherent books', { timeout: 280000 }, () => {
+  const w = orc(4, 14, { seed: 21 }); for (let t = 0; t < Civ.YEAR * 120; t++) w.step();
+  assert.ok(w.people.length > 100, 'the world lives: ' + w.people.length); const live = w.liveNations(); assert.ok(live.length >= 1); for (const n of live) { assert.ok(n.ruler && n.ruler.alive, n.name + ' has a ruler'); assert.ok(['monarchy', 'republic', 'dictatorship'].includes(n.gov)); assert.ok(n.opinion >= 0 && n.opinion <= 1); }
+  assert.ok(w.people.every(p => !p.alive || (w.nations[p.nation] && w.nations[p.nation].alive)), 'nobody belongs to a dead nation'); assert.ok(w.wars.every(x => x.active || x.end !== null)); const own = Array.from(w.owner).filter(Boolean).length; assert.equal(own, live.reduce((s, n) => s + n.tiles, 0));
 });

@@ -59,14 +59,14 @@
         // acts and approval
         nat.acts.good = nat.acts.good * 0.55 + 0.015 * Math.min(y.relief, 20) + 0.12 * y.built + 0.4 * y.won;
         nat.acts.bad = nat.acts.bad * 0.55 + 0.012 * Math.min(y.starved, 40) + 0.35 * y.lost + 0.08 * Math.min(y.terror, 10) + 0.3 * Math.min(1, y.loot / 200);
-        const S = 0.5 + 0.9 * (nat.joy - 0.5) - 0.8 * (nat.hunger - 0.25) - 0.5 * (nat.stress - 0.2) - 1.6 * (nat.tax - 0.12), acts = clamp(0.5 * Math.tanh(nat.acts.good - nat.acts.bad), -0.4, 0.4);
+        const S = 0.5 + 0.9 * (nat.joy - 0.5) - 0.8 * (nat.hunger - 0.25) - 0.5 * (nat.stress - 0.2) - 1.6 * (nat.tax - 0.12) - 0.3 * nat.weary, acts = clamp(0.5 * Math.tanh(nat.acts.good - nat.acts.bad), -0.4, 0.4);
         nat.opinion += (clamp(S + acts, 0.02, 0.98) - nat.opinion) * 0.6;
         nat.popularity = nat.gov === 'dictatorship' ? 0.5 * nat.opinion + 0.5 * (0.45 + 0.35 * nat.repression) : nat.opinion;              // a dictator's propaganda flatters the numbers
         // policy follows the ruler's character
         const benevolent = r.pers.honest > 0.55 && r.pers.social > 0.4, predatory = r.pers.greed > 0.6 && r.pers.honest < 0.45, militarist = r.pers.aggr > 0.6;
         const taxT = (benevolent ? 0.09 : predatory ? 0.24 : 0.13) - (benevolent && nat.hunger > 0.5 ? 0.03 : 0); nat.tax = clamp(nat.tax + clamp(taxT - nat.tax, -0.03, 0.03), 0.02, 0.4);
         const repT = nat.gov === 'dictatorship' ? 0.5 + 0.4 * r.pers.aggr : predatory ? 0.12 : 0; nat.repression = clamp(nat.repression + clamp(repT - nat.repression, -0.08, 0.08), 0, 1);
-        const milT = militarist ? 0.2 : benevolent ? 0.05 : 0.09; nat.milFrac = clamp(nat.milFrac + clamp(milT - nat.milFrac, -0.02, 0.02), 0.02, 0.35);
+        const milT = (militarist ? 0.2 : benevolent ? 0.05 : 0.09) + (nat.wars.length ? 0.12 : 0); nat.milFrac = clamp(nat.milFrac + clamp(milT - nat.milFrac, -0.02, 0.02), 0.02, 0.35);
         // corruption
         const loot = nat.treasury * 0.05 * r.pers.greed * (1 - r.pers.honest) * (nat.gov === 'dictatorship' ? 1.8 : 1); if (loot > 1) { nat.treasury -= loot; r.coin += loot; y.loot += loot; }
         // a frightened tyrant takes absolute power

@@ -24,7 +24,7 @@
       const nat = { id, name: this.genNationName(), alive: true, color: `hsl(${hue.toFixed(0)},62%,52%)`, rgb: hslToRgb(hue, 0.62, 0.52), capital: { x: site.x, y: site.y }, founded: founded === undefined ? this.year : founded,
         treasury: 0, tax: 0.12, repression: 0, milFrac: 0.06, produced: { f: 0, w: 0, s: 0 }, gdpDay: 0, edge: 0, doctors: 0, officers: 0, hasPolice: false, staffed: 0, pop: 0, adults: 0, joy: 0.5, stress: 0.2, hunger: 0.2, wealth: 0, tiles: 0, cities: 0,
         gov: 'monarchy', style: 'king', title: 'King', ruler: null, rulerSince: this.year, popularity: 0.6, opinion: 0.6, unrest: 0, grievance: 0, dynasty: 1, lastElection: this.year, parent: null, history: [], acts: { good: 0, bad: 0 },
-        y: { starved: 0, relief: 0, built: 0, terror: 0, won: 0, lost: 0, loot: 0, died: 0 }, wars: [], lang: { name: '', greet: '—' } };
+        y: { starved: 0, relief: 0, built: 0, terror: 0, won: 0, lost: 0, loot: 0, died: 0 }, wars: [], weary: 0, tension: {}, truce: {}, lang: { name: '', greet: '—' } };
       this.nations.push(nat); return nat;
     },
     foundNations(brains, N) {

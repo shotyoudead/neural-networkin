@@ -58,7 +58,7 @@
 
     // ---- one day passes: economy, inventions, report
     dailyTick() {
-      if (this.census) this.census(); this.checkInventions(); this.dailyEcon(); this.publicWorks(); this.marketTrips(); this.farming(); this.spend(); const rep = this.buildReport(); this.reports.push(rep); if (this.reports.length > 400) this.reports.shift();
+      if (this.census) this.census(); this.checkInventions(); this.dailyEcon(); this.publicWorks(); this.marketTrips(); this.farming(); this.spend(); if (this.warTick && this.dayNo % 4 === 0) this.warTick(); const rep = this.buildReport(); this.reports.push(rep); if (this.reports.length > 400) this.reports.shift();
       this.today = {}; if (this.onDay) this.onDay(rep);
     },
     dailyEcon() {
@@ -203,6 +203,7 @@
       if (t.born || t.died) { const why = Object.keys(t).filter(k => k.startsWith('died_')).map(k => `${t[k]} ${k.slice(5)}`).join(', '); lines.push({ icon: '👪', kind: 'pop', text: `${t.born || 0} born, ${t.died || 0} died${why ? ' (' + why + ')' : ''}` }); }
       const act = this.outbreaks.filter(o => o.id > 0).map(o => ({ o, active: this.people.filter(p => p.sick > 0 && p.disease === o.id).length })).filter(x => x.active > 0 || (t.plagueDead && x.o.dead > 0 && this.year - x.o.start < 3));
       for (const { o, active } of act.slice(0, 3)) lines.push({ icon: '☣️', kind: 'bad', text: `${o.name}: ${active} sick (${(active / Math.max(1, n) * 100).toFixed(1)}%), ${o.dead} dead, ${o.recovered} recovered` });
+      for (const w of this.wars) if (w.active) lines.push({ icon: '⚔️', kind: 'bad', text: `${this.nations[w.a].name} vs ${this.nations[w.d].name}: ${w.battles} battles, ${w.loss[w.a] + w.loss[w.d]} soldiers dead, ${w.captured} settlements changed hands` });
       if (t.crimes || t.arrests) lines.push({ icon: '🚨', kind: 'bad', text: `${t.crimes || 0} crimes, ${t.arrests || 0} arrests` });
       if (t.accidents) lines.push({ icon: '🩹', kind: 'info', text: `${t.accidents} accident${t.accidents > 1 ? 's' : ''}` });
       if (t.convs) lines.push({ icon: '🗣', kind: 'lang', text: `${t.convs} conversations, ${Math.round(100 * (t.convOk || 0) / t.convs)}% understood${t.words ? `, ${t.words} new word${t.words > 1 ? 's' : ''}` : ''}` });

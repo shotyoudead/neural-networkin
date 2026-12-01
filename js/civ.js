@@ -67,9 +67,9 @@
     constructor(o = {}) {
       this.opts = o; this.seed = o.seed || 1; this.R = rng(this.seed * 7 + 3); this.W = W; this.H = H; this.tick = 0; this.nextId = 1;
       this.K = 0; this.era = 0; this.people = []; this.buildings = []; this.events = []; this.stats = []; this.obits = []; this.graves = []; this.byId = new Map();
-      this.births = 0; this.deaths = { starve: 0, cold: 0, age: 0, disease: 0, accident: 0, childbirth: 0, infant: 0, violence: 0, other: 0 };
+      this.births = 0; this.deaths = { starve: 0, cold: 0, age: 0, disease: 0, accident: 0, childbirth: 0, infant: 0, violence: 0, war: 0, other: 0 };
       this.eaten = 0; this.built = 0; this.shares = 0; this.taught = 0; this.drought = 0; this.crimes = 0; this.arrests = 0; this.thefts = 0; this.murders = 0; this.crimeYear = 0; this.accidents = 0; this.hospitalVisits = 0; this.couples = 0;
-      this.firsts = {}; this.milestone = 100; this.recentStarve = 0; this.hasPolice = false; this.staffed = 0; this.doctors = 0; this.officers = 0; this.nations = [null]; this.owner = new Uint8Array(W * H); this.totals = { terror: 0, overthrows: 0, dictators: 0, civilwars: 0, wars: 0 };
+      this.firsts = {}; this.milestone = 100; this.recentStarve = 0; this.hasPolice = false; this.staffed = 0; this.doctors = 0; this.officers = 0; this.nations = [null]; this.owner = new Uint8Array(W * H); this.totals = { terror: 0, overthrows: 0, dictators: 0, civilwars: 0, wars: 0, warDead: 0 }; this.wars = [];
       this.genTerrain(); this.bGrid = new Int16Array(W * H).fill(-1); if (this.initSystems) this.initSystems();
       const brains = o.brains || Array.from({ length: o.founders || 30 }, () => new Brain(N_IN, [24, 16], N_OUT, false));
       this.placeFounders(brains); this.sample();
@@ -492,7 +492,7 @@
       if (!p.alive) return; p.alive = false; const k = this.deaths[cause] !== undefined ? cause : 'other'; this.deaths[k]++; this.tally('died'); this.tally('died_' + k); if (p.disease > 0 && this.outbreaks[p.disease]) { this.outbreaks[p.disease].dead++; this.tally('plagueDead'); } if (cause === 'starve') this.recentStarve++;
       if (p.home >= 0) { const B = this.buildings[p.home]; if (B) B.occ = Math.max(0, B.occ - 1); }
       if (p.job) p.job = null; this.byId.delete(p.id);
-      const ageY = p.ageT / YEAR, txt = { starve: 'starvation', cold: 'the winter cold', age: 'old age', disease: 'illness', accident: detail || 'an accident', childbirth: 'childbirth', violence: detail || 'violence', other: 'unknown causes' }[k];
+      const ageY = p.ageT / YEAR, txt = { starve: 'starvation', cold: 'the winter cold', age: 'old age', disease: 'illness', accident: detail || 'an accident', childbirth: 'childbirth', violence: detail || 'violence', war: detail || 'war', other: 'unknown causes' }[k];
       this.obits.push({ year: Math.floor(this.year), name: p.name, age: Math.floor(ageY), cause: k, detail: txt, gen: p.gen, female: p.female }); if (this.obits.length > 80) this.obits.shift();
       this.first('death_' + k, `The first death from ${k === 'accident' ? 'an accident' : txt}: ${p.name}, age ${Math.floor(ageY)}`, 'bad');
       if (this.era >= 1 && this.graves.length < 260) this.graves.push({ x: p.x, y: p.y }); else if (this.era >= 1) this.graves[(this.deaths.age + this.tick) % 260] = { x: p.x, y: p.y };
@@ -504,7 +504,7 @@
     }
 
     yearly() {
-      const era = ERAS[this.era], n = this.people.length; void era; if (this.yearlyEcon) this.yearlyEcon(); if (this.governYear) this.governYear();
+      const era = ERAS[this.era], n = this.people.length; void era; if (this.yearlyEcon) this.yearlyEcon(); if (this.governYear) this.governYear(); if (this.diplomacyYear) this.diplomacyYear();
       if (!this.opts.noDisasters) {
         if (this.R() < 0.012) { this.drought = 150; this.log('A drought withers the land', 'bad'); }
         if (this.R() < Math.pow(n / 450, 2) * 0.05 * (1 - this.medicine)) this.plague(null, null, 'A plague sweeps through the crowded settlements');

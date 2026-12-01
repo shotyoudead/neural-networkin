@@ -4,7 +4,7 @@
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 const fs = require('fs'), path = require('path'), os = require('os');
 
-function load() { ['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js', 'civ_gov.js'].forEach(f => require(path.join(__dirname, '..', 'js', f))); return globalThis; }
+function load() { ['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js', 'civ_gov.js', 'civ_war.js'].forEach(f => require(path.join(__dirname, '..', 'js', f))); return globalThis; }
 function founders(file) {
   const txt = file ? fs.readFileSync(file, 'utf8') : fs.readFileSync(path.join(__dirname, '..', 'js', 'founders.js'), 'utf8');
   const m = txt.match(/CIV_FOUNDERS = (.*);/s); return JSON.parse(m ? m[1] : txt);
