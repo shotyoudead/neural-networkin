@@ -1,3 +1,7 @@
-tools/*.log
-nohup.out
+graphify-out/.graphify_*
+graphify-out/cache/
+graphify-out/manifest.json
 node_modules
+node_modules/
+nohup.out
+tools/*.log
