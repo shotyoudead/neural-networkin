@@ -1,6 +1,6 @@
 const { test } = require('node:test'), assert = require('node:assert/strict');
 const path = require('path'), fs = require('fs');
-['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js'].forEach(f => require(path.join(__dirname, '..', '..', 'js', f)));
+['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js', 'civ_gov.js'].forEach(f => require(path.join(__dirname, '..', '..', 'js', f)));
 const { Civ, Brain } = globalThis, { OracleBrain } = require(path.join(__dirname, '..', '..', 'tools', 'oracle_civ.js'));
 const A = Civ.A;
 const idle = () => ({ genome: new Float32Array(8), acts: [], forward() { return new Float32Array(Civ.N_OUT).fill(-1); }, reset() {}, clone() { return idle(); } });

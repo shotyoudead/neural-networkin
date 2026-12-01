@@ -1,5 +1,5 @@
 // Speed check: ms per tick at a developed population. usage: node tools/bench.js [years=80] [seed=100]
-const fs = require('fs'), path = require('path'); ['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js'].forEach(f => require('../js/' + f));
+const fs = require('fs'), path = require('path'); ['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js', 'civ_gov.js'].forEach(f => require('../js/' + f));
 const { Civ, Brain } = globalThis, years = +process.argv[2] || 80, seed = +process.argv[3] || 100;
 const f = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'js', 'founders.js'), 'utf8').match(/CIV_FOUNDERS = (.*);/s)[1]);
 const w = new Civ.World({ seed, brains: Array.from({ length: 36 }, (_, i) => Brain.fromJSON(f[i % f.length])) });

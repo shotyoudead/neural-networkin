@@ -69,7 +69,7 @@
       this.K = 0; this.era = 0; this.people = []; this.buildings = []; this.events = []; this.stats = []; this.obits = []; this.graves = []; this.byId = new Map();
       this.births = 0; this.deaths = { starve: 0, cold: 0, age: 0, disease: 0, accident: 0, childbirth: 0, infant: 0, violence: 0, other: 0 };
       this.eaten = 0; this.built = 0; this.shares = 0; this.taught = 0; this.drought = 0; this.crimes = 0; this.arrests = 0; this.thefts = 0; this.murders = 0; this.crimeYear = 0; this.accidents = 0; this.hospitalVisits = 0; this.couples = 0;
-      this.firsts = {}; this.milestone = 100; this.recentStarve = 0; this.hasPolice = false; this.staffed = 0; this.doctors = 0; this.officers = 0; this.nations = [null]; this.owner = new Uint8Array(W * H);
+      this.firsts = {}; this.milestone = 100; this.recentStarve = 0; this.hasPolice = false; this.staffed = 0; this.doctors = 0; this.officers = 0; this.nations = [null]; this.owner = new Uint8Array(W * H); this.totals = { terror: 0, overthrows: 0, dictators: 0, civilwars: 0, wars: 0 };
       this.genTerrain(); this.bGrid = new Int16Array(W * H).fill(-1); if (this.initSystems) this.initSystems();
       const brains = o.brains || Array.from({ length: o.founders || 30 }, () => new Brain(N_IN, [24, 16], N_OUT, false));
       this.placeFounders(brains); this.sample();
@@ -285,6 +285,7 @@
 
     // body: hunger, cold, sickness, injury, pregnancy, ageing -> health
     physio(p, era, child) {
+      if (p.health <= 0 && p.alive) { const d = this.deathCause(p); this.kill(p, d.cause, d.detail); return; }          // lethal blows are final: check death before any regeneration
       const tr = p.tr, shelter = p.shel, winter = this.winter, ageY = p.ageT / YEAR, night = this.night, med = this.medicine;
       p.hunger = Math.min(1, p.hunger + 0.0022 * (0.7 + 0.3 * tr.str + 0.1 * tr.int) * (child ? 0.5 : 1) * (p.preg ? 1.25 : 1));
       p.energy = Math.max(0, p.energy - 0.0010 * (child ? 0.5 : 1) * (night ? 1.6 : 1));
@@ -499,10 +500,11 @@
       for (const o of this.people) { if (!o.alive || o === p) continue; const kin = this.kin(p, o), s = Math.max(o.bonds.get(p.id) || 0, kin ? 0.6 : 0); if (s > 0.25) { o.grief = Math.max(o.grief, 150 + 250 * s); o.joy = Math.max(0, o.joy - 0.35 * s); o.stress = Math.min(1, o.stress + 0.2 * s); } }   // everyone who loved them mourns
       if (p.partner && p.partner.alive) { p.partner.partner = null; p.partner.grief = Math.max(p.partner.grief, 500); this.story(p.partner, `lost their partner ${p.name}`); }
       if (cause === 'violence') for (const o of this.people) if (o.alive && this.kin(p, o)) o.anger = Math.min(1, o.anger + 0.5);
+      if (this.countDeath) this.countDeath(p, k); if (p.office && this.rulerDied) this.rulerDied(p);
     }
 
     yearly() {
-      const era = ERAS[this.era], n = this.people.length; void era; if (this.yearlyEcon) this.yearlyEcon();
+      const era = ERAS[this.era], n = this.people.length; void era; if (this.yearlyEcon) this.yearlyEcon(); if (this.governYear) this.governYear();
       if (!this.opts.noDisasters) {
         if (this.R() < 0.012) { this.drought = 150; this.log('A drought withers the land', 'bad'); }
         if (this.R() < Math.pow(n / 450, 2) * 0.05 * (1 - this.medicine)) this.plague(null, null, 'A plague sweeps through the crowded settlements');

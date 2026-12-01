@@ -126,7 +126,7 @@
       for (const nat of this.liveNations()) {
         const mine = this.people.filter(p => p.alive && p.nation === nat.id), staff = mine.reduce((n, p) => n + (p.job ? 1 : 0), 0), reserve = 60 + 25 * staff;       // keep a wage reserve before funding research
         if (nat.treasury > reserve && this.countN('school', nat.id) > 0) { const s = 0.03 * (nat.treasury - reserve) * (1 - nat.milFrac * 2); nat.treasury -= s; this.K += s * 0.15; nat.edge += s * 0.01; this.tally('research', s); }
-        if (nat.treasury > 30) { let n = 0; for (const p of mine) { if (n >= 6) break; if (p.hunger > 0.9 && p.f < 0.5 && nat.treasury >= 2) { nat.treasury -= 2; p.f += 2; n++; this.tally('relief'); nat.reliefYear = (nat.reliefYear || 0) + 1; } } }
+        if (nat.treasury > 30) { let n = 0; for (const p of mine) { if (n >= 6) break; if (p.hunger > 0.9 && p.f < 0.5 && nat.treasury >= 2) { nat.treasury -= 2; p.f += 2; n++; this.tally('relief'); nat.y.relief++; } } }
       }
     },
 
@@ -162,7 +162,7 @@
         const n = this.people.reduce((c, p) => c + (p.alive && p.nation === nat.id ? 1 : 0), 0); if (n < 25) continue;
         const plan = [['hospital', this.can.hospital, Math.max(1, Math.floor(n / 80)), 60, this.era >= 4 ? 'The first hospital opens its doors' : "A healer's house opens: the first hospital"], ['school', this.can.school && n >= 40, Math.max(1, Math.floor(n / 130)), 35, 'The first school opens: knowledge is taught to all'],
           ['market', this.can.market && n >= 30, Math.max(1, Math.floor(n / 110)), 40, 'The first marketplace opens: trade begins'], ['police', this.can.police && n >= 40, Math.max(1, Math.floor(n / 100)), 50, 'The first police station is founded: law enforcement begins']];
-        for (const [type, ok, want, cost, text] of plan) { if (!ok || this.countN(type, nat.id) >= want || nat.treasury < cost) continue; const site = this.civicSite(nat); if (!site) continue; nat.treasury -= cost; this.placeBuilding(type, site.x, site.y, tier, nat.id); this.first(type, `${text} (${nat.name})`, 'first'); this.tally('publicWorks'); }
+        for (const [type, ok, want, cost, text] of plan) { if (!ok || this.countN(type, nat.id) >= want || nat.treasury < cost) continue; const site = this.civicSite(nat); if (!site) continue; nat.treasury -= cost; this.placeBuilding(type, site.x, site.y, tier, nat.id); nat.y.built++; this.first(type, `${text} (${nat.name})`, 'first'); this.tally('publicWorks'); }
       }
     },
     // people near a market make their shopping trips during the day (abstracted: it keeps coins and prices alive)

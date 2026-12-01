@@ -23,7 +23,8 @@
       const id = this.nations.length, hue = (id * 137.5 + 20) % 360;
       const nat = { id, name: this.genNationName(), alive: true, color: `hsl(${hue.toFixed(0)},62%,52%)`, rgb: hslToRgb(hue, 0.62, 0.52), capital: { x: site.x, y: site.y }, founded: founded === undefined ? this.year : founded,
         treasury: 0, tax: 0.12, repression: 0, milFrac: 0.06, produced: { f: 0, w: 0, s: 0 }, gdpDay: 0, edge: 0, doctors: 0, officers: 0, hasPolice: false, staffed: 0, pop: 0, adults: 0, joy: 0.5, stress: 0.2, hunger: 0.2, wealth: 0, tiles: 0, cities: 0,
-        gov: 'monarchy', ruler: null, rulerSince: this.year, popularity: 0.6, unrest: 0, dynasty: 1, wars: [], lang: { name: '', greet: '—' }, reliefYear: 0 };
+        gov: 'monarchy', style: 'king', title: 'King', ruler: null, rulerSince: this.year, popularity: 0.6, opinion: 0.6, unrest: 0, grievance: 0, dynasty: 1, lastElection: this.year, parent: null, history: [], acts: { good: 0, bad: 0 },
+        y: { starved: 0, relief: 0, built: 0, terror: 0, won: 0, lost: 0, loot: 0, died: 0 }, wars: [], lang: { name: '', greet: '—' } };
       this.nations.push(nat); return nat;
     },
     foundNations(brains, N) {
@@ -34,7 +35,7 @@
         do { x = site.x + (this.R() - 0.5) * 10; y = site.y + (this.R() - 0.5) * 10; tries++; } while (tries < 40 && this.terrain[this.tileAt(x, y)] <= T.WATER);
         this.addPerson(b, x, y, { female: idx % 2 === 0, ageY: 16 + this.R() * 14, gen: 0, nation: nats[g].id });
       });
-      this.updateTerritory(); this.census();
+      this.updateTerritory(); if (this.initGovernments) this.initGovernments(); this.census();
     },
 
     // ---- territory: every land tile belongs to the nation whose settlement is nearest (within reach)
@@ -61,6 +62,7 @@
       for (const p of this.people) { if (!p.alive) continue; const n = this.nations[p.nation]; if (!n) continue; n.pop++; if (p.ageT > 14 * YEAR) { n.adults++; n.wealth += p.coin; } n.joy += p.joy; n.stress += p.stress; n.hunger += p.hunger; }
       for (const n of live) { const c = n.pop || 1; n.joy /= c; n.stress /= c; n.hunger /= c; n.wealth /= n.adults || 1;
         if (n.pop === 0 && this.tick > 0) { n.alive = false; this.log(`${n.name} has vanished: its people are gone`, 'bad'); if (this.onNationFall) this.onNationFall(n); } }
+      if (this.ensureRulers) this.ensureRulers();
     },
   });
   Civ.hslToRgb = hslToRgb;
