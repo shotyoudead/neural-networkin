@@ -38,19 +38,20 @@
     },
     endWar(war, how, winner) {
       if (!war.active) return; war.active = false; war.end = this.year; war.how = how; war.winner = winner ? winner.id : null; const A = this.nations[war.a], D = this.nations[war.d];
-      for (const n of [A, D]) { n.wars = n.wars.filter(id => id !== war.id); n.tension[n === A ? D.id : A.id] = 0; } A.truce[D.id] = D.truce[A.id] = this.year + 8;
+      for (const n of [A, D]) { n.wars = n.wars.filter(id => id !== war.id); n.tension[n === A ? D.id : A.id] = 0; } A.truce[D.id] = D.truce[A.id] = this.year + 15;
       if (winner && how !== 'annexed' && how !== 'collapse') { const loser = winner === A ? D : A, tribute = loser.treasury * 0.25; loser.treasury -= tribute; winner.treasury += tribute; }
       this.tally('peace'); this.log(how === 'annexed' ? `${winner.name} annexes ${(winner === A ? D : A).name}` : `Peace between ${A.name} and ${D.name} (${how}${winner ? ', victory for ' + winner.name : ''})`, 'pop');
     },
 
     // ---- every year: tension, declarations
     diplomacyYear() {
-      this.assignSoldiers(); this.computeBorders(); const live = this.liveNations();
+      this.assignSoldiers(); this.computeBorders(); const live = this.liveNations(), land = Math.max(1, live.reduce((s, n) => s + n.tiles, 0));
       for (const a of live) {
         if (!this.warsOf(a).length) a.weary *= 0.6; const rA = a.ruler; const hawk = rA ? 0.4 * rA.pers.aggr + 0.3 * rA.pers.greed + 0.2 * (1 - rA.pers.honest) : 0.2;
         for (const b of live) { if (a === b) continue; const c = this.contact(a, b), pa = this.armyPower(a), pb = this.armyPower(b), ratio = pa / (pb + 1); let t = a.tension[b.id] || 0;
-          t = t * 0.85 + (c > 8 ? 0.1 : c > 0 ? 0.05 : 0) + 0.18 * hawk + (ratio > 1.3 ? 0.06 : 0) + (a.opinion < 0.4 ? 0.06 : 0) - (this.truceUntil(a, b) > this.year ? 0.3 : 0); t = clamp(t, 0, 1.5); a.tension[b.id] = t;
-          if (c > 0 && t > 0.55 && !this.atWar(a, b) && this.warsOf(a).length < 2 && b.alive && this.truceUntil(a, b) <= this.year && ratio > 0.9 && rA && hawk > 0.35 && this.R() < 0.3) {
+          t = t * 0.85 + (c > 8 ? 0.1 : c > 0 ? 0.05 : 0) + 0.18 * hawk + (ratio > 1.3 ? 0.06 : 0) + (a.opinion < 0.4 ? 0.06 : 0) - (this.truceUntil(a, b) > this.year ? 0.3 : 0) + 0.2 * Math.max(0, b.tiles / land - 0.3) * 3 - 0.2 * Math.max(0, a.tiles / land - 0.35) * 3;   // neighbours turn on a rising hegemon; an overstretched one loses its appetite
+          t = clamp(t, 0, 1.5); a.tension[b.id] = t;
+          if (this.era >= 1 && a.pop >= 50 && c > 0 && t > 0.55 && !this.atWar(a, b) && this.warsOf(a).length < 2 && b.alive && this.truceUntil(a, b) <= this.year && ratio > 0.9 && rA && hawk > 0.35 && this.R() < 0.3) {
             const cause = a.opinion < 0.4 ? 'to rally the people' : b.treasury / (b.pop || 1) > 1.4 * a.treasury / (a.pop || 1) ? 'envy of its wealth' : (a.tension[b.id] > 1 ? 'old grievances' : 'border dispute'); this.declareWar(a, b, cause); }
         }
       }
@@ -63,11 +64,11 @@
     },
     battle(war, A, D) {
       const sa = this.soldiersOf(A), sd = this.soldiersOf(D); war.battles++;
-      const pa = this.armyPower(A), pd = this.armyPower(D) * 1.15 * (ERAS[this.era].tier >= 4 ? 1.1 : 1), ratio = pa / (pa + pd + 1e-9), attackerWins = ratio + (this.R() - 0.5) * 0.35 > 0.5;
+      const pa = this.armyPower(A), pd = this.armyPower(D) * 1.3 * (ERAS[this.era].tier >= 4 ? 1.1 : 1), ratio = pa / (pa + pd + 1e-9), attackerWins = ratio + (this.R() - 0.5) * 0.35 > 0.5;
       const win = attackerWins ? A : D, lose = attackerWins ? D : A, sw = attackerWins ? sa : sd, sl = attackerWins ? sd : sa, k = 0.04 + 0.05 * this.R();
       const cw = Math.max(sw > 0 ? 1 : 0, Math.round(sw * k * 0.7)), cl = Math.max(sl > 0 ? 1 : 0, Math.round(sl * k * 1.5)); this.casualties(win, cw, lose); this.casualties(lose, cl, win);
       war.loss[win.id] += cw; war.loss[lose.id] += cl; win.weary = clamp(win.weary + 0.03 + cw / Math.max(10, sw) * 0.5, 0, 1); lose.weary = clamp(lose.weary + 0.06 + cl / Math.max(10, sl) * 0.6, 0, 1);
-      if (attackerWins || this.R() < 0.3) { this.conquer(war, win, lose); if (!war.active) return; }
+      if (attackerWins ? this.R() < 0.55 : this.R() < 0.15) { this.conquer(war, win, lose); if (!war.active) return; }
       const weary = Math.max(A.weary, D.weary), long = this.year - war.start;
       if (this.R() < 0.06 + 0.45 * weary + (long > 15 ? 0.5 : 0)) { const lead = war.loss[A.id] < war.loss[D.id] ? A : D; this.endWar(war, 'exhaustion', Math.abs(war.loss[A.id] - war.loss[D.id]) > 2 ? lead : null); }
     },
@@ -81,8 +82,8 @@
       const theirs = this.buildings.filter(b => b.type && b.nation === lose.id && b.type !== 'fire'), mine = this.buildings.filter(b => b.type && b.nation === win.id && b.type !== 'fire').concat([{ x: win.capital.x, y: win.capital.y }]);
       if (!theirs.length) { this.annex(war, win, lose); return; } let front = null, fd = 1e9;
       for (const b of theirs) for (const m of mine) { const d = Math.hypot(b.x - m.x, b.y - m.y); if (d < fd) { fd = d; front = b; } }
-      const r = 3 + (ERAS[this.era].tier >> 1); let n = 0; for (const b of theirs) if (Math.hypot(b.x - front.x, b.y - front.y) <= r) { b.nation = win.id; n++; }
-      for (const p of this.people) if (p.alive && p.nation === lose.id && !p.office && Math.hypot(p.x - front.x, p.y - front.y) <= r + 4) { p.nation = win.id; p.soldier = false; this.story(p, `came under the rule of ${win.name}`); }
+      const r = 2 + (ERAS[this.era].tier >> 2); let n = 0; const taken = new Set(); for (const b of theirs) if (Math.hypot(b.x - front.x, b.y - front.y) <= r) { b.nation = win.id; taken.add(b.id); n++; }
+      for (const p of this.people) if (p.alive && p.nation === lose.id && !p.office && (taken.has(p.home) || Math.hypot(p.x - front.x, p.y - front.y) <= r + 1.5)) { p.nation = win.id; p.soldier = false; this.story(p, `came under the rule of ${win.name}`); }
       war.captured += n; win.y.won++; lose.y.lost++; this.tally('captured', n); this.updateTerritory();
       if (lose.ruler && lose.ruler.alive && Math.hypot(lose.ruler.x - front.x, lose.ruler.y - front.y) <= r + 4) { const old = lose.ruler; if (this.R() < 0.5) { old.health = 0; this.hit(old, 'war', `executed after the fall of ${lose.name}`); } else { old.nation = win.id; old.office = null; lose.ruler = null; } }
       if (this.nationAt(lose.capital.x, lose.capital.y) !== lose.id) { const left = this.buildings.filter(b => b.type === 'house' && b.nation === lose.id); if (!left.length) { this.annex(war, win, lose); return; } const c = left.sort((a, b) => Math.hypot(b.x - win.capital.x, b.y - win.capital.y) - Math.hypot(a.x - win.capital.x, a.y - win.capital.y))[0]; lose.capital = { x: c.x, y: c.y };

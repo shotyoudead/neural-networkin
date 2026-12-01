@@ -84,8 +84,8 @@ test('government: a hated dictatorship falls, or splits in a civil war that foun
 });
 
 // ---------------------------------------------------------------- military and war
-function neighbours(per = 40) {            // two nations whose settlements touch
-  const w = mk(2, per), a = w.nations[1], b = w.nations[2]; w.can.market = true;
+function neighbours(per = 60) {            // two organised nations whose settlements touch
+  const w = mk(2, per), a = w.nations[1], b = w.nations[2]; w.can.market = true; w.era = 1;
   const ax = Math.round(a.capital.x), ay = Math.round(a.capital.y); b.capital = { x: ax + 6, y: ay };
   for (let k = 0; k < 6; k++) { w.placeBuilding('house', ax + 1 + k, ay + 2, 2, 1); w.placeBuilding('house', ax + 4 + k, ay - 2, 2, 2); }
   w.people.filter(p => p.nation === 2).forEach((p, i) => { p.x = ax + 5 + (i % 5) * 0.4; p.y = ay - 2 + (i % 3) * 0.3; }); w.updateTerritory(); w.computeBorders(); return w;
