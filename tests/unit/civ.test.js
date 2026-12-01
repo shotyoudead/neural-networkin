@@ -78,7 +78,7 @@ test('crime: theft moves goods, creates enemies, witnesses and a wanted flag', (
   assert.ok(t.wanted > 0 && t.crimes === 1 && t.rep < 0.5 && v.anger > 0.4 && w.crimes === 1); assert.ok(w.events.some(e => /first theft/.test(e.text)));
 });
 test('violence: attack wounds, murder is a heavy crime', () => {
-  const w = mk(4), [x, y] = w.people; put(x, 30, 20); put(y, 30, 20); y.health = 0.05; w.R = () => 0.1; const grid = new Map(); grid.set(((x.y / 7) | 0) * 64 + ((x.x / 7) | 0), w.people);
+  const w = mk(4), [x, y] = w.people; put(x, 30, 20); put(y, 30, 20); y.health = 0.05; w.bond(x, y, -0.6); w.R = () => 0.1; const grid = new Map(); grid.set(((x.y / 7) | 0) * 64 + ((x.x / 7) | 0), w.people);
   w.attack(x, grid); assert.equal(w.murders, 1); assert.ok(x.wanted >= 3000 - 5); assert.ok(y.health <= 0);
 });
 test('police: recruited when a station exists, they arrest wanted criminals who are then jailed and frozen', () => {
@@ -126,7 +126,7 @@ test('building: homes, upgrades, campfires, hospitals and police stations get bu
 test('population is capped; deterministic replays; the oracle civilisation thrives', () => {
   const run = () => { const w = new Civ.World({ seed: 11, brains: Array.from({ length: 30 }, () => new OracleBrain()) }); for (let t = 0; t < 6000; t++) w.step(); return w; };
   const a = run(), b = run(); assert.equal(a.people.length, b.people.length); assert.equal(a.births, b.births); assert.equal(a.K.toFixed(6), b.K.toFixed(6)); assert.deepEqual(a.deaths, b.deaths);
-  assert.ok(a.people.length > 60 && a.people.length <= Civ.MAXPOP + 10, 'population grew from 30: ' + a.people.length); assert.ok(a.count('house') > 10); assert.ok(a.births > 40);
+  assert.ok(a.people.length > 60 && a.people.length <= a.popCap + 10, 'population grew from 30: ' + a.people.length); assert.ok(a.count('house') > 10); assert.ok(a.births > 40);
 });
 test('world events: plague infects, meteor kills and destroys, bloom feeds', () => {
   const w = mk(10); w.people.forEach(p => put(p, 30, 20)); w.plague(30, 20); assert.ok(w.people.filter(p => p.sick > 0.2).length >= 8);

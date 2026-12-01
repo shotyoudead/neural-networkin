@@ -25,24 +25,17 @@
     }
     reset() { this.mem.fill(0); }
     setOutputBias(j, val) { const nPrev = this.sizes[this.sizes.length - 2], off = this.genome.length - this.nOut * (nPrev + 1); this.genome[off + j * (nPrev + 1) + nPrev] = val; return this; }
-    forward(input) {
-      let x = new Float32Array(this.sizes[0]);
-      x.set(input);
-      if (this.recurrent && this.mem.length) x.set(this.mem, this.nIn);
-      const acts = [x]; let o = 0; const g = this.genome;
-      for (let l = 1; l < this.sizes.length; l++) {
-        const nin = this.sizes[l - 1], nout = this.sizes[l], y = new Float32Array(nout);
-        for (let j = 0; j < nout; j++) {
-          let s = 0;
-          for (let i = 0; i < nin; i++) s += g[o++] * x[i];
-          s += g[o++];
-          y[j] = Math.tanh(s);
-        }
-        acts.push(y); x = y;
+    forward(input) {                                    // allocation-free: activations live in per-brain buffers (also what the inspector draws)
+      const sz = this.sizes, L = sz.length, g = this.genome;
+      if (!this._bufs) { this._bufs = sz.map(n => new Float32Array(n)); this.acts = this._bufs; }
+      const B = this._bufs, x0 = B[0]; x0.set(input); if (this.recurrent && this.mem.length) x0.set(this.mem, this.nIn);
+      let o = 0;
+      for (let l = 1; l < L; l++) {
+        const x = B[l - 1], y = B[l], nin = sz[l - 1], nout = sz[l];
+        for (let j = 0; j < nout; j++) { let s = 0; for (let i = 0; i < nin; i++) s += g[o++] * x[i]; y[j] = Math.tanh(s + g[o++]); }
       }
-      if (this.recurrent && this.mem.length) this.mem.set(acts[1]);
-      this.acts = acts;
-      return x;
+      if (this.recurrent && this.mem.length) this.mem.set(B[1]);
+      return B[L - 1];
     }
     clone() { return new Brain(this.nIn, this.hidden, this.nOut, this.recurrent, new Float32Array(this.genome)); }
     toJSON() {

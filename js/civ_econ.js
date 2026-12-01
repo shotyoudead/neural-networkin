@@ -37,7 +37,7 @@
     initSystems() {
       this.today = {}; this.reports = []; this.outbreaks = []; this.invSet = new Set(); this.inventions = []; this.evMark = 0; this.popPrev = 0;
       this.mods = { yield: 1, farm: 1, med: 0, safety: 1, trade: 1, learn: 1 }; this.can = { roads: false, school: false, market: false, hospital: false, police: false };
-      this.treasury = 0; this.market = { stock: { food: 10, wood: 6, stone: 4 }, price: Object.assign({}, BASE) }; this.traffic = new Uint16Array(W * H); this.road = new Uint8Array(W * H); this.roadCount = 0;
+      this.treasury = 0; this.market = { stock: { food: 10, wood: 6, stone: 4 }, price: Object.assign({}, BASE) }; this.traffic = new Uint16Array(W * H); this.road = new Uint8Array(W * H); this.roadCount = 0; this.plots = [];
       this.produced = { f: 0, w: 0, s: 0 }; this.gdpDays = []; this.gdp = 0; this.tradeToday = 0; this.tradeVolume = 0; this.trades = 0; this.gini = 0; this.workforce = {}; this.infra = null; this.unpaidQuits = 0;
       this.outbreaks.push({ id: 0, name: 'Common ailments', start: 0, infected: 0, dead: 0, recovered: 0 });
       if (this.initLang) this.initLang();
@@ -58,7 +58,7 @@
 
     // ---- one day passes: economy, inventions, report
     dailyTick() {
-      this.checkInventions(); this.dailyEcon(); this.publicWorks(); this.marketTrips(); const rep = this.buildReport(); this.reports.push(rep); if (this.reports.length > 400) this.reports.shift();
+      this.checkInventions(); this.dailyEcon(); this.publicWorks(); this.marketTrips(); this.farming(); this.spend(); const rep = this.buildReport(); this.reports.push(rep); if (this.reports.length > 400) this.reports.shift();
       this.today = {}; if (this.onDay) this.onDay(rep);
     },
     dailyEcon() {
@@ -74,12 +74,53 @@
       if (this.can.market) for (const p of adults) { if (p.coin > 6) { const tax = 0.06 * (p.coin - 5); p.coin -= tax; this.treasury += tax; } }
       // emergent professions from what people actually do
       const wf = {}; for (const p of adults) { const c = p.cnt; let occ = p.job; if (!occ) { const sc = { farmer: c.forage + (this.invSet.has('agriculture') ? 0 : -999), hunter: c.hunt * 6, woodcutter: c.chop, miner: c.mine, builder: c.build * 8, teacher: c.teach * 4, merchant: c.trade * 3 };
-        if (!this.invSet.has('agriculture')) sc.forager = c.forage; let best = null, bv = 2; for (const [k, v] of Object.entries(sc)) if (v > bv) { bv = v; best = k; } occ = best; } p.occ = occ; if (occ) wf[occ] = (wf[occ] || 0) + 1; for (const k in c) c[k] = Math.floor(c[k] * 0.3); }
+        if (!this.invSet.has('agriculture')) sc.forager = c.forage; let best = null, bv = 0.5; for (const [k, v] of Object.entries(sc)) if (v > bv) { bv = v; best = k; } occ = best; } p.occ = occ; if (occ) wf[occ] = (wf[occ] || 0) + 1; for (const k in c) c[k] = Math.floor(c[k] * 0.3); }
       wf.idle = adults.filter(p => !p.occ).length; this.workforce = wf;
       const coins = adults.map(p => p.coin).sort((a, b) => a - b), tot = coins.reduce((a, b) => a + b, 0);
       if (tot > 0) { let cum = 0; for (let i = 0; i < coins.length; i++) cum += (i + 1) * coins[i]; this.gini = clamp(2 * cum / (coins.length * tot) - (coins.length + 1) / coins.length, 0, 1); } else this.gini = 0;
-      for (let i = 0; i < this.traffic.length; i++) { if (this.can.roads && this.traffic[i] >= 28 && !this.road[i] && this.terrain[i] >= T.SAND && this.terrain[i] <= T.HILL && !this.farm[i] && this.bGrid[i] < 0) { this.road[i] = 1; this.roadCount++; this.first('road', 'The first roads form where people walk most'); } this.traffic[i] = (this.traffic[i] * 0.6) | 0; }
-      this.evaluateInfra();
+      this.formRoads();
+      this.upgradeHousing(); this.evaluateInfra();
+    },
+
+    // roads: the busiest footpaths harden into roads, up to about 4% of the land
+    formRoads() {
+      const cap = Math.floor(this.landTiles() * 0.04); const cand = [];
+      if (this.can.roads && this.roadCount < cap) for (let i = 0; i < this.traffic.length; i++) if (this.traffic[i] >= 40 && !this.road[i] && this.terrain[i] >= T.SAND && this.terrain[i] <= T.HILL && !this.farm[i] && this.bGrid[i] < 0) cand.push(i);
+      cand.sort((a, b) => this.traffic[b] - this.traffic[a]); for (const i of cand) { if (this.roadCount >= cap) break; this.road[i] = 1; this.roadCount++; this.first('road', 'The first roads form where people walk most'); }
+      for (let i = 0; i < this.traffic.length; i++) this.traffic[i] = (this.traffic[i] * 0.6) | 0;
+    },
+    landTiles() { if (this._land === undefined) { let n = 0; for (let i = 0; i < this.terrain.length; i++) if (this.terrain[i] >= T.SAND) n++; this._land = n; } return this._land; },
+
+    // ---- farming: after Agriculture, households plant fields beside their homes and harvest them every day
+    farming() {
+      if (!this.invSet.has('agriculture')) return; const era = ERAS[this.era], maxPlots = 2 + (era.tier >> 1);
+      for (const p of this.people) {                                          // plant
+        if (!p.alive || p.home < 0 || p.ageT < 14 * YEAR || p.plots >= maxPlots || this.R() > 0.3) continue; const h = this.buildings[p.home]; if (!h || !h.type) continue;
+        for (let k = 0; k < 8; k++) { const x = Math.round(h.x + (this.R() - 0.5) * 7), y = Math.round(h.y + (this.R() - 0.5) * 7); if (x < 0 || y < 0 || x >= W || y >= H) continue; const i = y * W + x;
+          if (this.terrain[i] !== T.GRASS || this.farm[i] || this.bGrid[i] >= 0 || this.road[i]) continue;
+          this.farm[i] = 1; this.foodMax[i] = 8 + this.era * 1.6; this.food[i] = Math.max(this.food[i], 2); this.plots.push({ t: i, owner: p.id }); p.plots++; this.first('farm', 'The first farm is planted'); break; } }
+      const keep = [];
+      for (const pl of this.plots) {                                          // harvest
+        const p = this.byId.get(pl.owner); if (!p || !p.alive) { continue; }
+        const ym = era.yield * this.mods.yield * (0.6 + 0.5 * p.tr.str), a = Math.min(this.food[pl.t], 0.12 * ym, 14 - p.f);
+        if (a > 0.005) { this.food[pl.t] -= a; p.f += a; p.cnt.forage += 3; this.produce('f', a); } keep.push(pl);
+      }
+      for (const p of this.people) p.plots = 0; for (const pl of keep) { const p = this.byId.get(pl.owner); if (p) p.plots++; } this.plots = keep;
+    },
+
+    // ---- housing: houses are rebuilt to the standard of the age (by the village before money, paid from the treasury after)
+    upgradeHousing() {
+      const tier = ERAS[this.era].tier; const old = this.buildings.filter(b => b.type === 'house' && b.tier < tier).sort((a, b) => a.tier - b.tier || a.born - b.born); if (!old.length) return;
+      let free = Math.max(1, Math.ceil(old.length * 0.12)), budget = this.can.market || this.can.school ? this.treasury * 0.4 : 0;
+      for (const b of old) { const [w, s] = Civ.COST[b.tier + 1] || Civ.COST[tier], cost = w * BASE.wood + s * BASE.stone;
+        if (free > 0) { free--; } else if (budget >= cost) { budget -= cost; this.treasury -= cost; } else break; b.tier = Math.min(tier, b.tier + 1); this.tally('upgraded'); }
+      this.first('tier' + tier + '_town', `Houses across the land are rebuilt in the style of the ${ERAS[this.era].name}`, 'first');
+    },
+    // ---- the treasury at work: research, famine relief
+    spend() {
+      const staff = this.people.reduce((n, p) => n + (p.job ? 1 : 0), 0), reserve = 60 + 25 * staff;                   // keep a wage reserve before funding research
+      if (this.treasury > reserve && this.count('school') > 0) { const s = 0.03 * (this.treasury - reserve); this.treasury -= s; this.K += s * 0.15; this.tally('research', s); }
+      if (this.treasury > 30) { let n = 0; for (const p of this.people) { if (n >= 6) break; if (p.alive && p.hunger > 0.9 && p.f < 0.5 && this.treasury >= 2) { this.treasury -= 2; p.f += 2; n++; this.tally('relief'); } } }
     },
 
     // ---- trade: market with prices when one exists, simple barter otherwise
