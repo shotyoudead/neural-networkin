@@ -69,3 +69,5 @@ body.nohud #topbar,body.nohud #rail,body.nohud #drawer,body.nohud #legend,body.n
 #drawerBody .charts{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}#drawerBody .stats{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
 #drawerBody canvas{max-width:100%}#drawerBody .scroll{max-height:none}#drawerBody #days{max-height:320px}
 @media(max-width:760px){.tb-stats,.tb-time span{display:none}#drawer{width:calc(100vw - var(--rail))!important}#toasts{width:220px}}
+
+.toast.upd{pointer-events:auto;border-left-color:var(--grn)}.toast.upd .row button{flex:none;padding:3px 10px}

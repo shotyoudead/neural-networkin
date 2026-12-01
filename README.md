@@ -19,6 +19,10 @@ The map is the whole screen. The interface is a slim top bar (year, era, people,
 **Drag** pan · **wheel** zoom · **WASD** pan · **F** fit · **1–7** map layers · **Space** pause · **< >** speed · **H** hide the interface · **?** help.
 Panels by key: **G** world (time, new world, god powers) · **N** nations · **P** person (brain, decisions, risks) · **L** languages · **E** economy · **R** progress · **O** society · **J** news · **C** charts · **T** tools (export/import brains, library, CSV).
 
+## Auto-update (Chrome)
+The game checks GitHub for a newer `js/version.js` on load and every 30 minutes. When one exists a toast says **Update available**; **Update now** downloads every repository file from that commit into your game folder (Chrome asks once which folder — pick the one that holds `index.html`; it is remembered), then offers **Reload now**. Browsers can't write files silently, so other browsers get a ZIP download instead. Tools → Updates shows the version and a manual check.
+Publishing an update = commit and push with a higher `version` in `js/version.js`.
+
 ## Speed: Rust / WebAssembly kernels
 Hot loops live in `rust/src/lib.rs` (no_std, no dependencies): SIMD neural-net forward pass, the tile scan, and the neighbour grid. The compiled module is embedded as base64 (`js/kernels_wasm.js`) so it works from `file://`. If WebAssembly is unavailable everything falls back to the pure-JS reference code; unit tests check the two paths agree. Roughly **1.7x** faster overall (`node tools/bench.js`, `NOWASM=1` for the JS path).
 Rebuild after editing Rust: `node tools/build_wasm.js` (needs `rustup target add wasm32-unknown-unknown`).
