@@ -1,7 +1,7 @@
 // Evaluates candidate founder files (from clone_founders.js) in real worlds and installs the best into js/founders.js.
 // usage: node lab/pick_founders.js a.json b.json c.json
 const fs = require('fs'), path = require('path');
-['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js'].forEach(f => require('../js/' + f));
+['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js'].forEach(f => require('../js/' + f));
 const { Civ, Brain } = globalThis;
 const files = process.argv.slice(2); if (!files.length) { console.log('usage: node lab/pick_founders.js candidate.json ...'); process.exit(1); }
 const YEARS = 70, SEEDS = [21, 22];

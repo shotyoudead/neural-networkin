@@ -1,12 +1,13 @@
 const { test } = require('node:test'), assert = require('node:assert/strict');
 const path = require('path'), fs = require('fs');
-['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js'].forEach(f => require(path.join(__dirname, '..', '..', 'js', f)));
+['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js'].forEach(f => require(path.join(__dirname, '..', '..', 'js', f)));
 const { Civ, Brain } = globalThis, { OracleBrain } = require(path.join(__dirname, '..', '..', 'tools', 'oracle_civ.js'));
 const A = Civ.A;
 const idle = () => ({ genome: new Float32Array(8), acts: [], forward() { return new Float32Array(Civ.N_OUT).fill(-1); }, reset() {}, clone() { return idle(); } });
 function mk(n = 6, o = {}) { const w = new Civ.World(Object.assign({ seed: 5, brains: Array.from({ length: n }, idle), noDisasters: true }, o)); w.people.forEach(p => { p.ageT = 25 * 100; p.age0 = p.ageT; }); return w; }
 const put = (p, x, y) => { p.x = x; p.y = y; };
 const gridOf = w => { const g = new Map(); for (const p of w.people) { const k = ((p.y / 7) | 0) * 64 + ((p.x / 7) | 0); (g.get(k) || g.set(k, []).get(k)).push(p); } return g; };
+const freeTile = (w, x0, y0, dmin) => { for (let r = dmin; r < 30; r++) for (let a = 0; a < 40; a++) { const x = Math.round(x0 + Math.cos(a) * r), y = Math.round(y0 + Math.sin(a) * r); if (x < 1 || y < 1 || x >= Civ.W - 1 || y >= Civ.H - 1) continue; const i = y * Civ.W + x; if (w.terrain[i] >= Civ.T.SAND && w.terrain[i] <= Civ.T.HILL && !w.farm[i] && w.bGrid[i] < 0) return { x, y }; } return { x: x0, y: y0 }; };
 const land = w => { for (let i = 0; i < w.terrain.length; i++) if (w.terrain[i] === Civ.T.GRASS && w.food[i] > 2) return { x: i % Civ.W, y: (i / Civ.W) | 0 }; };
 
 test('terrain is deterministic and the start is on fertile land', () => {
@@ -49,7 +50,7 @@ test('pregnancy and birth: inheritance, generation, family ties, hospital safety
   assert.ok(Array.from(kid.brain.genome).every(g => g === 1 || g === -1), 'every gene comes from one parent (no mutation)'); assert.equal(kid.gen, 1); assert.equal(kid.mother, mom); assert.equal(kid.father, dad);
   for (const k of Civ.PERS) assert.ok(Math.abs(kid.pers[k] - [mom.pers[k], dad.pers[k]].reduce((a, b) => Math.abs(kid.pers[k] - a) < Math.abs(kid.pers[k] - b) ? a : b)) < 0.5);
   assert.ok(w.kin(kid, mom) && w.kin(kid, dad)); assert.match(mom.story.at(-1), /gave birth/);
-  const noH = Civ.riskOf(w, mom, 'childbirth'); w.buildAtTest = 1; const hb = w.buildAt(mom, 'hospital', 2); w.staffed = 1; void hb; const withH = Civ.riskOf(w, mom, 'childbirth');
+  const noH = Civ.riskOf(w, mom, 'childbirth'); w.buildAtTest = 1; const hb = w.buildAt(mom, 'hospital', 2); w.nations[1].staffed = 1; void hb; const withH = Civ.riskOf(w, mom, 'childbirth');
   assert.ok(withH.death < noH.death * 0.2 && withH.infant < noH.infant * 0.5, 'staffed hospital slashes birth mortality');
 });
 test('childbirth can kill the mother or the infant (rigged), with obituaries and grief', () => {
@@ -120,8 +121,8 @@ test('eras unlock by knowledge and modernise civic buildings', () => {
 });
 test('building: homes, upgrades, campfires, hospitals and police stations get built when needed', () => {
   const w = mk(30); w.era = 3; const l = land(w), p = w.people[0]; put(p, l.x, l.y); p.w = 20; p.s = 20; w.tryBuild(p, Civ.ERAS[3]); assert.ok(p.home >= 0 && w.buildings[p.home].type === 'house');
-  const q = w.people[1]; put(q, l.x + 3, l.y); q.home = p.home; q.w = 20; q.s = 20; w.tryBuild(q, Civ.ERAS[3]); assert.equal(w.count('fire') >= 1, true, 'second builder lights a fire');
-  const r = w.people[2]; put(r, l.x - 3, l.y + 2); r.home = p.home; r.w = 20; r.s = 20; w.nearType = () => 0; w.tryBuild(r, Civ.ERAS[3]);
+  const q = w.people[1], t2 = freeTile(w, l.x, l.y, 3); put(q, t2.x, t2.y); q.home = p.home; q.w = 20; q.s = 20; w.tryBuild(q, Civ.ERAS[3]); assert.equal(w.count('fire') >= 1, true, 'second builder lights a fire');
+  const r = w.people[2], t3 = freeTile(w, l.x, l.y, 7); put(r, t3.x, t3.y); r.home = p.home; r.w = 20; r.s = 20; w.nearType = () => 0; w.tryBuild(r, Civ.ERAS[3]);
 });
 test('population is capped; deterministic replays; the oracle civilisation thrives', () => {
   const run = () => { const w = new Civ.World({ seed: 11, brains: Array.from({ length: 30 }, () => new OracleBrain()) }); for (let t = 0; t < 6000; t++) w.step(); return w; };

@@ -2,7 +2,7 @@
 // infrastructure evaluation and the emergent vowel language.
 const { test } = require('node:test'), assert = require('node:assert/strict');
 const path = require('path');
-['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js'].forEach(f => require(path.join(__dirname, '..', '..', 'js', f)));
+['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js'].forEach(f => require(path.join(__dirname, '..', '..', 'js', f)));
 const { Civ, Brain } = globalThis, { OracleBrain } = require(path.join(__dirname, '..', '..', 'tools', 'oracle_civ.js')), A = Civ.A, TPD = Civ.TPD;
 const idle = () => ({ genome: new Float32Array(8), acts: [], forward() { return new Float32Array(Civ.N_OUT).fill(-1); }, reset() {}, clone() { return idle(); } });
 function mk(n = 6, o = {}) { const w = new Civ.World(Object.assign({ seed: 5, brains: Array.from({ length: n }, idle), noDisasters: true }, o)); w.people.forEach(p => { p.ageT = 25 * Civ.YEAR; p.age0 = p.ageT; }); return w; }
@@ -136,7 +136,7 @@ test('public works: the treasury raises civic buildings once the invention exist
   w.can.market = w.can.school = w.can.police = true; w.treasury = 1000; w.publicWorks(); assert.ok(w.count('market') === 1 && w.count('school') === 1 && w.count('police') === 1); const b = w.buildings.find(x => x.type === 'police'); assert.ok(w.terrain[b.y * Civ.W + b.x] >= Civ.T.SAND);
 });
 test('treasury accrues from the first civic invention and public jobs are paid', () => {
-  const w = mk(6); w.can.school = true; const t = w.people[0]; t.job = 'teacher'; w.produced.f = 100; w.dailyEcon(); assert.ok(w.treasury > 5 || t.coin > 0); const c0 = t.coin; w.dailyEcon(); assert.ok(t.coin >= c0);
+  const w = mk(6); w.can.school = true; const t = w.people[0]; t.job = 'teacher'; w.nations[1].produced.f = 100; w.dailyEcon(); assert.ok(w.treasury > 5 || t.coin > 0); const c0 = t.coin; w.dailyEcon(); assert.ok(t.coin >= c0);
 });
 test('market trips: people near a market trade during the day; people far away do not', () => {
   const w = mk(6); w.can.market = true; const l = land(w), [a, b] = w.people; put(a, l.x, l.y); put(b, 70, 45); w.buildAt(a, 'market', 2); a.f = 12; b.f = 12; a.coin = b.coin = 0; w.R = () => 0.1; w.marketTrips();

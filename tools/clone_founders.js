@@ -1,6 +1,6 @@
 // Behaviour-clone (DAgger) the hand-written caveman policy into neural networks, then save founder brains.
 // usage: node lab/clone_founders.js <out.json> [seed] [rounds]
-const fs = require('fs'); ['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js'].forEach(f => require('../js/' + f));
+const fs = require('fs'); ['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js'].forEach(f => require('../js/' + f));
 const { Civ, Brain } = globalThis, { oracleOut, OracleBrain } = require('./oracle_civ'), { trainBrain } = require('./bc');
 const OUT = process.argv[2], SEED = +process.argv[3] || 1, ROUNDS = +process.argv[4] || 4, HID = [24, 16], CAP = 90000;
 let X = [], Y = [], M = [];

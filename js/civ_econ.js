@@ -37,13 +37,13 @@
     initSystems() {
       this.today = {}; this.reports = []; this.outbreaks = []; this.invSet = new Set(); this.inventions = []; this.evMark = 0; this.popPrev = 0;
       this.mods = { yield: 1, farm: 1, med: 0, safety: 1, trade: 1, learn: 1 }; this.can = { roads: false, school: false, market: false, hospital: false, police: false };
-      this.treasury = 0; this.market = { stock: { food: 10, wood: 6, stone: 4 }, price: Object.assign({}, BASE) }; this.traffic = new Uint16Array(W * H); this.road = new Uint8Array(W * H); this.roadCount = 0; this.plots = [];
-      this.produced = { f: 0, w: 0, s: 0 }; this.gdpDays = []; this.gdp = 0; this.tradeToday = 0; this.tradeVolume = 0; this.trades = 0; this.gini = 0; this.workforce = {}; this.infra = null; this.unpaidQuits = 0;
+      this.market = { stock: { food: 10, wood: 6, stone: 4 }, price: Object.assign({}, BASE) }; this.traffic = new Uint16Array(W * H); this.road = new Uint8Array(W * H); this.roadCount = 0; this.plots = [];
+      this.gdpDays = []; this.gdp = 0; this.tradeToday = 0; this.tradeVolume = 0; this.trades = 0; this.gini = 0; this.workforce = {}; this.infra = null; this.unpaidQuits = 0;
       this.outbreaks.push({ id: 0, name: 'Common ailments', start: 0, infected: 0, dead: 0, recovered: 0 });
       if (this.initLang) this.initLang();
     },
     jobCode(p) { return Math.max(0, JOBS.indexOf(p.job || p.occ)) / 9; },
-    produce(c, a) { this.produced[c] += a; },
+    produce(c, a, nid) { const n = this.nations[nid] || this.nations[1]; if (n) n.produced[c] += a; },
 
     // ---- inventions
     checkInventions() {
@@ -58,20 +58,22 @@
 
     // ---- one day passes: economy, inventions, report
     dailyTick() {
-      this.checkInventions(); this.dailyEcon(); this.publicWorks(); this.marketTrips(); this.farming(); this.spend(); const rep = this.buildReport(); this.reports.push(rep); if (this.reports.length > 400) this.reports.shift();
+      if (this.census) this.census(); this.checkInventions(); this.dailyEcon(); this.publicWorks(); this.marketTrips(); this.farming(); this.spend(); const rep = this.buildReport(); this.reports.push(rep); if (this.reports.length > 400) this.reports.shift();
       this.today = {}; if (this.onDay) this.onDay(rep);
     },
     dailyEcon() {
-      const n = this.people.length, m = this.market, target = Math.max(8, n * 0.12);
+      const n = this.people.length, m = this.market, target = Math.max(8, n * 0.12), money = this.can.market || this.can.school || this.can.hospital;
       m.stock.food *= 0.97; for (const c of ['food', 'wood', 'stone']) m.price[c] = BASE[c] * clamp(2.3 - 1.8 * m.stock[c] / target, 0.35, 3);
-      const day = this.produced.f * m.price.food + this.produced.w * m.price.wood + this.produced.s * m.price.stone; this.gdpDays.push(day); if (this.gdpDays.length > DPY) this.gdpDays.shift();
-      this.gdp = this.gdpDays.reduce((a, b) => a + b, 0); if (this.can.market || this.can.school || this.can.hospital) this.treasury += 0.12 * day; this.produced = { f: 0, w: 0, s: 0 };       // production tax funds public wages this.tradeVolume = this.tradeToday; this.tradeToday = 0;
-      if (this.can.market || this.can.school || this.can.hospital) for (const p of this.people) if (p.alive && p.job) { const wage = 0.5;
-        if (this.treasury >= wage) { this.treasury -= wage; p.coin += wage; p.unpaid = 0; } else { p.unpaid = (p.unpaid || 0) + 1; if (p.unpaid > 25) { this.story(p, `quit the ${p.job} job: unpaid`); p.job = null; p.unpaid = 0; this.unpaidQuits++; this.tally('quits'); } } }
+      let day = 0;
+      for (const nat of this.liveNations()) { const pr = nat.produced, v = pr.f * m.price.food + pr.w * m.price.wood + pr.s * m.price.stone; day += v; nat.gdpDay = v; if (money) nat.treasury += nat.tax * v; nat.produced = { f: 0, w: 0, s: 0 }; }   // each nation taxes its own production
+      this.gdpDays.push(day); if (this.gdpDays.length > DPY) this.gdpDays.shift(); this.gdp = this.gdpDays.reduce((a, b) => a + b, 0);
+      this.tradeVolume = this.tradeToday; this.tradeToday = 0;
+      if (money) for (const p of this.people) if (p.alive && p.job) { const wage = 0.5, nat = this.nat(p);
+        if (nat.treasury >= wage) { nat.treasury -= wage; p.coin += wage; p.unpaid = 0; } else { p.unpaid = (p.unpaid || 0) + 1; if (p.unpaid > 25) { this.story(p, `quit the ${p.job} job: unpaid`); p.job = null; p.unpaid = 0; this.unpaidQuits++; this.tally('quits'); } } }
     },
     yearlyEcon() {
       const adults = this.people.filter(p => p.ageT > 14 * YEAR);
-      if (this.can.market) for (const p of adults) { if (p.coin > 6) { const tax = 0.06 * (p.coin - 5); p.coin -= tax; this.treasury += tax; } }
+      if (this.can.market) for (const p of adults) { if (p.coin > 6) { const nat = this.nat(p), tax = nat.tax * 0.5 * (p.coin - 5); p.coin -= tax; nat.treasury += tax; } }
       // emergent professions from what people actually do
       const wf = {}; for (const p of adults) { const c = p.cnt; let occ = p.job; if (!occ) { const sc = { farmer: c.forage + (this.invSet.has('agriculture') ? 0 : -999), hunter: c.hunt * 6, woodcutter: c.chop, miner: c.mine, builder: c.build * 8, teacher: c.teach * 4, merchant: c.trade * 3 };
         if (!this.invSet.has('agriculture')) sc.forager = c.forage; let best = null, bv = 0.5; for (const [k, v] of Object.entries(sc)) if (v > bv) { bv = v; best = k; } occ = best; } p.occ = occ; if (occ) wf[occ] = (wf[occ] || 0) + 1; for (const k in c) c[k] = Math.floor(c[k] * 0.3); }
@@ -79,7 +81,7 @@
       const coins = adults.map(p => p.coin).sort((a, b) => a - b), tot = coins.reduce((a, b) => a + b, 0);
       if (tot > 0) { let cum = 0; for (let i = 0; i < coins.length; i++) cum += (i + 1) * coins[i]; this.gini = clamp(2 * cum / (coins.length * tot) - (coins.length + 1) / coins.length, 0, 1); } else this.gini = 0;
       this.formRoads();
-      this.upgradeHousing(); this.evaluateInfra();
+      this.upgradeHousing(); if (this.updateTerritory) this.updateTerritory(); this.evaluateInfra();
     },
 
     // roads: the busiest footpaths harden into roads, up to about 4% of the land
@@ -103,31 +105,36 @@
       for (const pl of this.plots) {                                          // harvest
         const p = this.byId.get(pl.owner); if (!p || !p.alive) { continue; }
         const ym = era.yield * this.mods.yield * (0.6 + 0.5 * p.tr.str), a = Math.min(this.food[pl.t], 0.12 * ym, 14 - p.f);
-        if (a > 0.005) { this.food[pl.t] -= a; p.f += a; p.cnt.forage += 3; this.produce('f', a); } keep.push(pl);
+        if (a > 0.005) { this.food[pl.t] -= a; p.f += a; p.cnt.forage += 3; this.produce('f', a, p.nation); } keep.push(pl);
       }
       for (const p of this.people) p.plots = 0; for (const pl of keep) { const p = this.byId.get(pl.owner); if (p) p.plots++; } this.plots = keep;
     },
 
-    // ---- housing: houses are rebuilt to the standard of the age (by the village before money, paid from the treasury after)
+    // ---- housing: houses are rebuilt to the standard of the age (by the village before money, paid from the nation's treasury after)
     upgradeHousing() {
-      const tier = ERAS[this.era].tier; const old = this.buildings.filter(b => b.type === 'house' && b.tier < tier).sort((a, b) => a.tier - b.tier || a.born - b.born); if (!old.length) return;
-      let free = Math.max(1, Math.ceil(old.length * 0.12)), budget = this.can.market || this.can.school ? this.treasury * 0.4 : 0;
-      for (const b of old) { const [w, s] = Civ.COST[b.tier + 1] || Civ.COST[tier], cost = w * BASE.wood + s * BASE.stone;
-        if (free > 0) { free--; } else if (budget >= cost) { budget -= cost; this.treasury -= cost; } else break; b.tier = Math.min(tier, b.tier + 1); this.tally('upgraded'); }
+      const tier = ERAS[this.era].tier;
+      for (const nat of this.liveNations()) {
+        const old = this.buildings.filter(b => b.type === 'house' && b.nation === nat.id && b.tier < tier).sort((a, b) => a.tier - b.tier || a.born - b.born); if (!old.length) continue;
+        let free = Math.max(1, Math.ceil(old.length * 0.12)), budget = this.can.market || this.can.school ? nat.treasury * 0.4 : 0;
+        for (const b of old) { const [w, s] = Civ.COST[b.tier + 1] || Civ.COST[tier], cost = w * BASE.wood + s * BASE.stone;
+          if (free > 0) { free--; } else if (budget >= cost) { budget -= cost; nat.treasury -= cost; } else break; b.tier = Math.min(tier, b.tier + 1); this.tally('upgraded'); }
+      }
       this.first('tier' + tier + '_town', `Houses across the land are rebuilt in the style of the ${ERAS[this.era].name}`, 'first');
     },
-    // ---- the treasury at work: research, famine relief
+    // ---- each treasury at work: research (a nation's research edge), famine relief
     spend() {
-      const staff = this.people.reduce((n, p) => n + (p.job ? 1 : 0), 0), reserve = 60 + 25 * staff;                   // keep a wage reserve before funding research
-      if (this.treasury > reserve && this.count('school') > 0) { const s = 0.03 * (this.treasury - reserve); this.treasury -= s; this.K += s * 0.15; this.tally('research', s); }
-      if (this.treasury > 30) { let n = 0; for (const p of this.people) { if (n >= 6) break; if (p.alive && p.hunger > 0.9 && p.f < 0.5 && this.treasury >= 2) { this.treasury -= 2; p.f += 2; n++; this.tally('relief'); } } }
+      for (const nat of this.liveNations()) {
+        const mine = this.people.filter(p => p.alive && p.nation === nat.id), staff = mine.reduce((n, p) => n + (p.job ? 1 : 0), 0), reserve = 60 + 25 * staff;       // keep a wage reserve before funding research
+        if (nat.treasury > reserve && this.countN('school', nat.id) > 0) { const s = 0.03 * (nat.treasury - reserve) * (1 - nat.milFrac * 2); nat.treasury -= s; this.K += s * 0.15; nat.edge += s * 0.01; this.tally('research', s); }
+        if (nat.treasury > 30) { let n = 0; for (const p of mine) { if (n >= 6) break; if (p.hunger > 0.9 && p.f < 0.5 && nat.treasury >= 2) { nat.treasury -= 2; p.f += 2; n++; this.tally('relief'); nat.reliefYear = (nat.reliefYear || 0) + 1; } } }
+      }
     },
 
     // ---- trade: market with prices when one exists, simple barter otherwise
     trade(p, grid, force) {
       const m = this.market, pr = m.price, near = this.can.market && (force || this.nearType(p, 'market', 3) >= 0); let did = 0;
       if (near) {
-        const sell = (k, have, keep, c) => { const u = Math.min(2, Math.floor(have - keep)); if (u <= 0) return 0; p[k] -= u; m.stock[c] += u; const pay = u * pr[c] * 0.96; p.coin += pay; this.treasury += u * pr[c] * 0.04; this.tradeToday += pay; return u; };
+        const sell = (k, have, keep, c) => { const u = Math.min(2, Math.floor(have - keep)); if (u <= 0) return 0; p[k] -= u; m.stock[c] += u; const pay = u * pr[c] * 0.96; p.coin += pay; this.nat(p).treasury += u * pr[c] * 0.04; this.tradeToday += pay; return u; };
         did += sell('f', p.f, 5, 'food'); did += sell('w', p.w, p.home >= 0 ? 6 : 10, 'wood'); did += sell('s', p.s, p.home >= 0 ? 6 : 10, 'stone');
         if (p.hunger > 0.3 && p.f < 2 && p.coin >= pr.food && m.stock.food >= 1) { p.coin -= pr.food * 1.04; m.stock.food -= 1; p.f += 1; this.tradeToday += pr.food; did++; }
         if (p.home < 0 && p.w < 3 && p.coin >= pr.wood && m.stock.wood >= 1) { p.coin -= pr.wood * 1.04; m.stock.wood -= 1; p.w += 1; this.tradeToday += pr.wood; did++; }
@@ -142,18 +149,21 @@
     },
 
     // ---- public works: once a technology exists and the treasury can pay, the community raises the building (people still staff and use it)
-    civicSite() {
-      const hs = this.buildings.filter(b => b.type === 'house'), seed = hs.length ? hs[(this.R() * hs.length) | 0] : this.start;
+    civicSite(nat) {
+      const hs = this.buildings.filter(b => b.type === 'house' && b.nation === nat.id), seed = hs.length ? hs[(this.R() * hs.length) | 0] : nat.capital;
       for (let r = 2; r <= 9; r++) for (let k = 0; k < 14; k++) {
         const a = this.R() * 6.283, x = Math.round(seed.x + Math.cos(a) * r), y = Math.round(seed.y + Math.sin(a) * r); if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) continue;
         const i = y * W + x; if (this.terrain[i] >= T.SAND && this.terrain[i] <= T.HILL && !this.farm[i] && this.bGrid[i] < 0) return { x, y };
       } return null;
     },
     publicWorks() {
-      const n = this.people.length; if (n < 25) return; const tier = ERAS[this.era].tier;
-      const plan = [['hospital', this.can.hospital, Math.max(1, Math.floor(n / 80)), 60, this.era >= 4 ? 'The first hospital opens its doors' : "A healer's house opens: the first hospital"], ['school', this.can.school && n >= 40, Math.max(1, Math.floor(n / 130)), 35, 'The first school opens: knowledge is taught to all'],
-        ['market', this.can.market && n >= 30, Math.max(1, Math.floor(n / 110)), 40, 'The first marketplace opens: trade begins'], ['police', this.can.police && n >= 40, Math.max(1, Math.floor(n / 100)), 50, 'The first police station is founded: law enforcement begins']];
-      for (const [type, ok, want, cost, text] of plan) { if (!ok || this.count(type) >= want || this.treasury < cost) continue; const site = this.civicSite(); if (!site) continue; this.treasury -= cost; this.placeBuilding(type, site.x, site.y, tier); this.first(type, text, 'first'); this.tally('publicWorks'); }
+      const tier = ERAS[this.era].tier;
+      for (const nat of this.liveNations()) {
+        const n = this.people.reduce((c, p) => c + (p.alive && p.nation === nat.id ? 1 : 0), 0); if (n < 25) continue;
+        const plan = [['hospital', this.can.hospital, Math.max(1, Math.floor(n / 80)), 60, this.era >= 4 ? 'The first hospital opens its doors' : "A healer's house opens: the first hospital"], ['school', this.can.school && n >= 40, Math.max(1, Math.floor(n / 130)), 35, 'The first school opens: knowledge is taught to all'],
+          ['market', this.can.market && n >= 30, Math.max(1, Math.floor(n / 110)), 40, 'The first marketplace opens: trade begins'], ['police', this.can.police && n >= 40, Math.max(1, Math.floor(n / 100)), 50, 'The first police station is founded: law enforcement begins']];
+        for (const [type, ok, want, cost, text] of plan) { if (!ok || this.countN(type, nat.id) >= want || nat.treasury < cost) continue; const site = this.civicSite(nat); if (!site) continue; nat.treasury -= cost; this.placeBuilding(type, site.x, site.y, tier, nat.id); this.first(type, `${text} (${nat.name})`, 'first'); this.tally('publicWorks'); }
+      }
     },
     // people near a market make their shopping trips during the day (abstracted: it keeps coins and prices alive)
     marketTrips() {

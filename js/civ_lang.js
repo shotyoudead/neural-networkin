@@ -39,34 +39,40 @@
       if ((this.tick + p.id) % 3 !== 0) return 0;
       const L = this.nearest(p, grid, q => q.alive && !q.jail && q.ageT > 2 * YEAR, 3.2); if (!L) return 0;
       const top = this.pickTopic(p, L, grid), c = top.c; let ents = p.lex.get(c);
-      if ((!ents || !ents.length) && L.lex.get(c) && L.lex.get(c).length) { const src = L.lex.get(c).reduce((a, b) => (b.s > a.s ? b : a)); p.lex.set(c, [{ w: src.w.slice(), s: 1 }]); this.bond(p, L, 0.01); return 0.001; }   // no word yet: learn it from the listener instead of inventing a rival
+      if ((!ents || !ents.length) && L.lex.get(c) && L.lex.get(c).length && (L.nation === p.nation || this.R() < 0.15)) { const src = L.lex.get(c).reduce((a, b) => (b.s > a.s ? b : a)); p.lex.set(c, [{ w: src.w.slice(), s: 1 }]); this.bond(p, L, 0.01); return 0.001; }   // no word yet: learn it from the listener instead of inventing a rival
       if (!ents || !ents.length) { ents = [{ w: this.newWord(), s: 1 }]; p.lex.set(c, ents); this.langStats.invented++; this.tally('words'); this.first('speech', `${p.name} makes the first word: "${wordStr(ents[0].w)}"`, 'first'); }
       let e = ents.reduce((a, b) => (b.s > a.s ? b : a), ents[0]); if (ents.length > 1 && this.R() < 0.1) e = ents[(this.R() * ents.length) | 0];
       const heard = e.w.map(ph => (this.R() < 0.03 ? (this.R() * 15) | 0 : ph)), c2 = this.match(L, heard), ok = c2 === c;           // noisy channel
       this.langStats.convs++; this.tally('convs'); p.cnt.talk++; L.heardT = this.tick; this.bond(p, L, 0.02); this.bond(L, p, 0.02); p.joy = Math.min(1, p.joy + 0.01 * p.pers.social);
       if (ok) { this.strengthen(p, c, e.w); this.strengthen(L, c, heard); this.langStats.ok++; this.tally('convOk'); if (top.hint) { L.hint = { x: top.hint.x, y: top.hint.y, c, t: this.tick }; L.joy = Math.min(1, L.joy + 0.02); } }
-      else { this.langStats.fail++; if (c2) { const ent = L.lex.get(c2).find(x => dist(x.w, heard) <= 1); if (ent) { ent.s -= 1; if (ent.s <= 0) L.lex.set(c2, L.lex.get(c2).filter(x => x !== ent)); } } if (this.R() < 0.7) this.learn(L, c, heard); }          // listener infers the meaning from context and adopts the word
+      else { this.langStats.fail++; if (c2) { const ent = L.lex.get(c2).find(x => dist(x.w, heard) <= 1); if (ent) { ent.s -= 1; if (ent.s <= 0) L.lex.set(c2, L.lex.get(c2).filter(x => x !== ent)); } } if (this.R() < (L.nation === p.nation ? 0.7 : 0.12)) this.learn(L, c, heard); }          // listener infers the meaning from context and adopts the word
       this.langStats.ema = this.langStats.ema * 0.98 + (ok ? 0.02 : 0);
       this.talks.push({ t: this.tick, a: p.id, an: p.name, b: L.id, bn: L.name, c, word: wordStr(heard), w: heard.slice(), ok, x: p.x, y: p.y, hint: !!(ok && top.hint) }); if (this.talks.length > 80) this.talks.shift();
       return 0.002;
     },
     overhear(child, par) { if (child.lex.size >= CONCEPTS.length || this.R() > 0.05) return; const ks = [...par.lex.keys()].filter(k => !child.lex.has(k) && par.lex.get(k).length); if (!ks.length) return; const k = ks[(this.R() * ks.length) | 0], e = par.lex.get(k).reduce((a, b) => (b.s > a.s ? b : a)); child.lex.set(k, [{ w: e.w.slice(), s: 1 }]); },
-    languageAgreement() {
-      if (this._agT !== undefined && this.tick - this._agT < 25) return this._ag; this._agT = this.tick;
-      let sum = 0, nC = 0; const ad = this.people.filter(p => p.ageT > 10 * YEAR), N = ad.length || 1;
+    countNation(nid) { let n = 0; for (const p of this.people) if (p.alive && p.nation === nid && p.ageT > 10 * YEAR) n++; return n; },
+    // how much a nation's adults agree on one word per meaning (nation id), or the population-weighted mean over all nations (no argument)
+    languageAgreement(nid) {
+      if (nid === undefined) {
+        if (this._agT !== undefined && this.tick - this._agT < 25) return this._ag; this._agT = this.tick; let sum = 0, tot = 0;
+        for (const n of this.liveNations()) { const c = this.countNation(n.id); if (c < 3) continue; sum += this.languageAgreement(n.id) * c; tot += c; } return (this._ag = tot ? sum / tot : 0);
+      }
+      let sum = 0, nC = 0; const ad = this.people.filter(p => p.alive && p.nation === nid && p.ageT > 10 * YEAR), N = ad.length || 1;
       for (const c of CONCEPTS) { const cnt = new Map(); let tot = 0; for (const p of ad) { const e = p.lex.get(c); if (!e || !e.length) continue; const k = wkey(e.reduce((a, b) => (b.s > a.s ? b : a)).w); cnt.set(k, (cnt.get(k) || 0) + 1); tot++; } if (tot < 3) continue; sum += (Math.max(...cnt.values()) / tot) * (tot / N); nC++; }
-      return (this._ag = nC ? sum / CONCEPTS.length : 0);
+      return nC ? sum / CONCEPTS.length : 0;
     },
-    dictionary() {
-      const ad = this.people.filter(p => p.ageT > 10 * YEAR), N = ad.length || 1, out = [];
+    dictionary(nid) {
+      const ad = this.people.filter(p => p.alive && p.ageT > 10 * YEAR && (nid === undefined || p.nation === nid)), N = ad.length || 1, out = [];
       for (const c of CONCEPTS) { const cnt = new Map(); let tot = 0; for (const p of ad) { const e = p.lex.get(c); if (!e || !e.length) continue; const w = e.reduce((a, b) => (b.s > a.s ? b : a)).w, k = wkey(w), o = cnt.get(k) || { w, n: 0 }; o.n++; cnt.set(k, o); tot++; }
         const sorted = [...cnt.values()].sort((a, b) => b.n - a.n); out.push({ concept: c, word: sorted[0] ? sorted[0].w : null, text: sorted[0] ? wordStr(sorted[0].w) : '—', share: tot ? sorted[0].n / tot : 0, coverage: tot / N, variants: sorted.length, top: sorted.slice(0, 3).map(x => ({ text: wordStr(x.w), n: x.n })) }); }
       return out;
     },
     langSample(last) {
-      const ad = this.people.filter(p => p.ageT > 10 * YEAR), words = new Set(); for (const p of ad) for (const [c, es] of p.lex) for (const e of es) words.add(c + ':' + wkey(e.w));
+      const ad = this.people.filter(p => p.alive && p.ageT > 10 * YEAR), words = new Set(); for (const p of ad) for (const [c, es] of p.lex) for (const e of es) words.add(c + ':' + wkey(e.w));
       last.agree = this.languageAgreement(); last.vocab = words.size; last.understood = this.langStats.ema; last.convs = this.langStats.convs; last.invented = this.langStats.invented;
     },
   });
+  Civ.wordLetters = w => w.map(ph => (ph === 15 ? 'sh' : 'ieaou'[(ph / 3) | 0])).join('');
   Civ.CONCEPTS = CONCEPTS; Civ.wordStr = wordStr; Civ.phoneme = phoneme; Civ.phStr = phStr; Civ.NPH = NPH;
 })(typeof window !== "undefined" ? window : globalThis);
