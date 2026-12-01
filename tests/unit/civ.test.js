@@ -1,7 +1,7 @@
 const { test } = require('node:test'), assert = require('node:assert/strict');
 const path = require('path'), fs = require('fs');
 ['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js'].forEach(f => require(path.join(__dirname, '..', '..', 'js', f)));
-const { Civ, Brain } = globalThis, { OracleBrain } = require(path.join(__dirname, '..', '..', 'lab', 'oracle_civ.js'));
+const { Civ, Brain } = globalThis, { OracleBrain } = require(path.join(__dirname, '..', '..', 'tools', 'oracle_civ.js'));
 const A = Civ.A;
 const idle = () => ({ genome: new Float32Array(8), acts: [], forward() { return new Float32Array(Civ.N_OUT).fill(-1); }, reset() {}, clone() { return idle(); } });
 function mk(n = 6, o = {}) { const w = new Civ.World(Object.assign({ seed: 5, brains: Array.from({ length: n }, idle), noDisasters: true }, o)); w.people.forEach(p => { p.ageT = 25 * 100; p.age0 = p.ageT; }); return w; }

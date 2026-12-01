@@ -1,10 +1,15 @@
-// Generates a standalone, dependency-free runtime so a trained brain can drop into any JS game.
+// Take a person's brain out of the world: as JSON (to reload into a new world) or as a standalone, dependency-free
+// JavaScript class that any game can run. Inputs and outputs are documented in the generated file.
 (function (G) {
-  G.makeGameCode = function (brain) {
-    const j = brain.toJSON();
-    return `// Neural Networkin NPC brain (${j.nIn} inputs -> [${j.hidden}] -> ${j.nOut} outputs${j.recurrent ? ', recurrent' : ''})
-// inputs (all roughly -1..1): 5 obstacle rays, 5 food rays, food angle, food near, ally angle, ally near,
-//         ally signal A, ally signal B, energy. outputs: turn, thrust, signal A, signal B (tanh, -1..1)
+  G.makeBrainJson = brain => JSON.stringify(brain.toJSON());
+  G.makeGameCode = function (brain, names) {
+    const j = brain.toJSON(), inn = (names && names.in) || [], outn = (names && names.out) || [];
+    return `// Neural Networkin: a brain evolved in the Living World (${j.nIn} inputs -> [${j.hidden}] -> ${j.nOut} outputs${j.recurrent ? ', recurrent' : ''})
+// INPUTS, in order (each roughly -1..1):
+//   ${inn.join(', ')}
+// OUTPUTS, in order (tanh, -1..1):
+//   ${outn.join(', ')}
+// outputs 0 and 1 are the walking direction; of the remaining outputs the highest one above 0 is the chosen action.
 const BRAIN = ${JSON.stringify(j)};
 class NPCBrain {
   constructor(d = BRAIN) {
@@ -23,11 +28,10 @@ class NPCBrain {
       if (l === 1) first = y; x = y;
     }
     if (this.d.recurrent && first) this.mem.set(first);
-    return x; // [turn, thrust, signalA, signalB]
+    return x;
   }
 }
-// Usage each frame:  const [turn, thrust, sigA, sigB] = npc.think(senses);
-//   npc.angle += turn * 0.18;  speed = (thrust + 1) / 2 * maxSpeed;  broadcast sigA/sigB to nearby allies.
+// Usage each step:  const out = new NPCBrain().think(senses);  // then walk by (out[0], out[1]) and perform the best action in out[2..]
 `;
   };
 })(typeof window !== "undefined" ? window : globalThis);

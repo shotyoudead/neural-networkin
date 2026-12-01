@@ -1,11 +1,12 @@
 {
   "name": "neural-networkin",
-  "version": "2.0.0",
-  "description": "Evolve neural-network brains for game NPCs: lab, headless experiments, and an example game.",
+  "version": "3.0.0",
+  "description": "Living World: a civilisation of people with evolving neural-network brains, from the Stone Age to the modern age.",
   "scripts": {
     "test": "node --test tests/unit/*.test.js",
     "e2e": "node tests/e2e.js",
-    "lab:game-brains": "node lab/train_game_brains.js 100"
+    "report": "node tools/civ_report.js",
+    "founders": "node tools/clone_founders.js"
   },
   "license": "MIT"
 }

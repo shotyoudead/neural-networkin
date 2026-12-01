@@ -3,7 +3,7 @@
 const { test } = require('node:test'), assert = require('node:assert/strict');
 const path = require('path');
 ['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js'].forEach(f => require(path.join(__dirname, '..', '..', 'js', f)));
-const { Civ, Brain } = globalThis, { OracleBrain } = require(path.join(__dirname, '..', '..', 'lab', 'oracle_civ.js')), A = Civ.A, TPD = Civ.TPD;
+const { Civ, Brain } = globalThis, { OracleBrain } = require(path.join(__dirname, '..', '..', 'tools', 'oracle_civ.js')), A = Civ.A, TPD = Civ.TPD;
 const idle = () => ({ genome: new Float32Array(8), acts: [], forward() { return new Float32Array(Civ.N_OUT).fill(-1); }, reset() {}, clone() { return idle(); } });
 function mk(n = 6, o = {}) { const w = new Civ.World(Object.assign({ seed: 5, brains: Array.from({ length: n }, idle), noDisasters: true }, o)); w.people.forEach(p => { p.ageT = 25 * Civ.YEAR; p.age0 = p.ageT; }); return w; }
 const put = (p, x, y) => { p.x = x; p.y = y; };

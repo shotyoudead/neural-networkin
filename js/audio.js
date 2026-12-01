@@ -1,5 +1,6 @@
 // Formant synthesiser: lets you literally hear an NPC's voice (sawtooth source -> two band-pass formants + breath noise).
 (function (G) {
+  const FORM = { pitchHz: p => 80 * Math.pow(5, p), f1Hz: f => 250 + f * 600, f2Hz: f => 700 + f * 2000 };   // pitch and vowel-formant ranges
   class VoiceSynth {
     constructor() {
       const AC = window.AudioContext || window.webkitAudioContext; this.ctx = new AC();
@@ -16,7 +17,7 @@
       this.osc.start(); this.noise.start();
     }
     set(v) {
-      const t = this.ctx.currentTime, S = G.Sim;
+      const t = this.ctx.currentTime, S = FORM;
       this.osc.frequency.setTargetAtTime(S.pitchHz(v.p), t, 0.03);
       this.f1.frequency.setTargetAtTime(S.f1Hz(v.f1), t, 0.03); this.f2.frequency.setTargetAtTime(S.f2Hz(v.f2), t, 0.03);
       this.master.gain.setTargetAtTime(v.v * v.v * 0.5 * (1 - v.b * 0.7), t, 0.03);
