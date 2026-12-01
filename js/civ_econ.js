@@ -35,7 +35,7 @@
     { id: 'dogs', name: 'Tamed dogs', k: 25, req: ['fire'], desc: 'Dogs guard camps and help the hunt', fx: { safety: -0.03 } },
     { id: 'fishing', name: 'Fishing nets', k: 40, req: ['baskets'], desc: 'Rivers and shores feed more mouths', fx: { yield: 0.03 } },
     { id: 'shelters', name: 'Thatched roofs', k: 55, desc: 'Dry homes in wet seasons', fx: { med: 0.005 } },
-    { id: 'burial', name: 'Burial rites', k: 70, req: ['language'], desc: 'Grief gets a ceremony; the dead are remembered', fx: { learn: 0.03 } },
+    { id: 'burial', name: 'Burial rites', k: 70, req: ['fire'], desc: 'Grief gets a ceremony; the dead are remembered', fx: { learn: 0.03 } },
     { id: 'canoe', name: 'Canoes', k: 120, req: ['baskets'], desc: 'Rivers become roads', fx: { trade: 0.04 } },
     { id: 'sickle', name: 'Sickles', k: 130, req: ['agriculture'], desc: 'Harvests go faster', fx: { farm: 0.04 } },
     { id: 'granary', name: 'Granaries', k: 180, req: ['pottery'], desc: 'Surplus grain is stored for lean years', fx: { farm: 0.05 } },
@@ -83,11 +83,11 @@
   Object.assign(World.prototype, {
     initSystems() {
       this.today = {}; this.reports = []; this.outbreaks = []; this.invSet = new Set(); this.inventions = []; this.evMark = 0; this.popPrev = 0;
-      this.mods = { yield: 1, farm: 1, med: 0, safety: 1, trade: 1, learn: 1 }; this.can = { roads: false, school: false, market: false, hospital: false, police: false };
+      this.mods = { yield: 1, farm: 1, med: 0, safety: 1, trade: 1, learn: 1, war: 0 }; this.can = { roads: false, school: false, market: false, hospital: false, police: false };
       this.market = { stock: { food: 10, wood: 6, stone: 4 }, price: Object.assign({}, BASE) }; this.traffic = new Uint16Array(W * H); this.road = new Uint8Array(W * H); this.roadCount = 0; this.plots = [];
       this.gdpDays = []; this.gdp = 0; this.tradeToday = 0; this.tradeVolume = 0; this.trades = 0; this.gini = 0; this.workforce = {}; this.infra = null; this.unpaidQuits = 0;
       this.outbreaks.push({ id: 0, name: 'Common ailments', start: 0, infected: 0, dead: 0, recovered: 0 });
-      if (this.initLang) this.initLang();
+      if (this.initLang) this.initLang(); if (this.initResources) this.initResources();
     },
     jobCode(p) { return Math.max(0, JOBS.indexOf(p.job || p.occ)) / 9; },
     produce(c, a, nid) { const n = this.nations[nid] || this.nations[1]; if (n) n.produced[c] += a; },
@@ -98,14 +98,14 @@
         if (this.invSet.has(inv.id)) continue; if (inv.cond ? !inv.cond(this) : this.K < inv.k) continue; if (inv.req && !inv.req.every(r => this.invSet.has(r))) continue;
         this.invSet.add(inv.id); this.inventions.push({ id: inv.id, name: inv.name, day: this.dayNo, year: this.year });
         for (const [k, v] of Object.entries(inv.fx || {})) { if (k === 'safety') this.mods.safety *= 1 + v; else this.mods[k] += v; }
-        if (inv.can) this.can[inv.can] = true;
+        if (inv.can) [].concat(inv.can).forEach(k => { this.can[k] = true; });
         (this.today.inv = this.today.inv || []).push({ name: inv.name, desc: inv.desc }); this.log(`Invention: ${inv.name}. ${inv.desc}`, 'tech');
       }
     },
 
     // ---- one day passes: economy, inventions, report
     dailyTick() {
-      if (this.census) this.census(); this.checkInventions(); this.dailyEcon(); this.publicWorks(); this.marketTrips(); this.farming(); this.spend(); if (this.warTick && this.dayNo % 4 === 0) this.warTick(); const rep = this.buildReport(); this.reports.push(rep); if (this.reports.length > 400) this.reports.shift();
+      if (this.census) this.census(); this.checkInventions(); this.dailyEcon(); this.publicWorks(); if (this.buildWorks) { this.buildWorks(); this.staffWorks(); this.dailyResources(); if (this.dayNo % 4 === 0) this.tradeTick(); } this.marketTrips(); this.farming(); this.spend(); if (this.warTick && this.dayNo % 4 === 0) this.warTick(); const rep = this.buildReport(); this.reports.push(rep); if (this.reports.length > 400) this.reports.shift();
       this.today = {}; if (this.onDay) this.onDay(rep);
     },
     dailyEcon() {
@@ -115,7 +115,7 @@
       for (const nat of this.liveNations()) { const pr = nat.produced, v = pr.f * m.price.food + pr.w * m.price.wood + pr.s * m.price.stone; day += v; nat.gdpDay = v; if (money) nat.treasury += nat.tax * v; nat.produced = { f: 0, w: 0, s: 0 }; }   // each nation taxes its own production
       this.gdpDays.push(day); if (this.gdpDays.length > DPY) this.gdpDays.shift(); this.gdp = this.gdpDays.reduce((a, b) => a + b, 0);
       this.tradeVolume = this.tradeToday; this.tradeToday = 0;
-      if (money) for (const p of this.people) if (p.alive && p.job) { const wage = 0.5, nat = this.nat(p);
+      if (money) for (const p of this.people) if (p.alive && p.job) { const wage = this.wage ? this.wage(p) : 0.5, nat = this.nat(p);
         if (nat.treasury >= wage) { nat.treasury -= wage; p.coin += wage; p.unpaid = 0; } else { p.unpaid = (p.unpaid || 0) + 1; if (p.unpaid > 25) { this.story(p, `quit the ${p.job} job: unpaid`); p.job = null; p.unpaid = 0; this.unpaidQuits++; this.tally('quits'); } } }
     },
     yearlyEcon() {
@@ -151,7 +151,7 @@
       const keep = [];
       for (const pl of this.plots) {                                          // harvest
         const p = this.byId.get(pl.owner); if (!p || !p.alive) { continue; }
-        const ym = era.yield * this.mods.yield * (0.6 + 0.5 * p.tr.str), a = Math.min(this.food[pl.t], 0.12 * ym, 14 - p.f);
+        const ym = era.yield * this.mods.yield * (0.6 + 0.5 * p.tr.str) * (1 + ((this.nations[p.nation] || {}).toolBonus || 0)), a = Math.min(this.food[pl.t], 0.12 * ym, 14 - p.f);
         if (a > 0.005) { this.food[pl.t] -= a; p.f += a; p.cnt.forage += 3; this.produce('f', a, p.nation); } keep.push(pl);
       }
       for (const p of this.people) p.plots = 0; for (const pl of keep) { const p = this.byId.get(pl.owner); if (p) p.plots++; } this.plots = keep;

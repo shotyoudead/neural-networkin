@@ -12,6 +12,7 @@ Open `index.html` — that's it. (`docs/world.png` is a screenshot.)
 - **Nations**: 1–6 countries with territory, language, treasury, tax and army (`docs/SPEC-countries.md`).
 - **Government**: every nation has a king/queen or president; popularity comes from citizens' feelings and the ruler's acts; elections, coups, revolutions, dictators and terror, civil wars.
 - **Events & history**: a deck of 60+ yearly events, 13 wonders and great people (`js/civ_events.js`); 70 inventions with prerequisites; 14 scenarios including later-age starts. See `docs/ROADMAP.md` for what comes next.
+- **Resources & industry** (`js/civ_resources.js`): copper, iron, coal, salt and clay deposits; mines, smithies (tools raise yields), granaries, temples, taverns, workshops, libraries, ports, barracks and walls; 6 new professions; trade routes between nations with tariffs and embargoes.
 - **War**: armies, tech multipliers, tension, declarations, battles with real casualties, conquest, truces, tribute.
 
 ## Using it

@@ -4,7 +4,7 @@
   const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
   const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
   const C = { deep: hex('#143761'), water: hex('#2c75b0'), sand: hex('#dccb8e'), grassD: hex('#a3a45c'), grassL: hex('#58a040'), forest: hex('#2c6b34'), hill: hex('#8d8767'), mount: hex('#9ca2a8'), snow: hex('#eef3f6'), farm: hex('#d2b84c'), white: hex('#f2f6fa'), dry: hex('#c9b27a'), road: hex('#9a7b52'), ink: [20, 24, 40] };
-  const LAYERS = [['terrain', 'Terrain'], ['political', 'Political'], ['language', 'Language'], ['government', 'Government'], ['density', 'Population'], ['homes', 'Housing'], ['traffic', 'Traffic']];
+  const LAYERS = [['terrain', 'Terrain'], ['political', 'Political'], ['language', 'Language'], ['government', 'Government'], ['density', 'Population'], ['homes', 'Housing'], ['traffic', 'Traffic'], ['resources', 'Resources']];
   const GOVCOL = { monarchy: [230, 190, 70], republic: [90, 150, 240], dictatorship: [220, 70, 70] };
   const M = { cam: { x: W / 2, y: H / 2, s: 8 }, layer: 'terrain', S: null, smoke: [], lightR: 1, edges: [], edgeVer: -1, labels: [], sel: null, hover: null, drag: null, onClick: null, onHover: null, flash: 0 };
   const base = document.createElement('canvas'); base.width = W; base.height = H; const bctx = base.getContext('2d'), img = bctx.createImageData(W, H);
@@ -37,6 +37,8 @@
     if (keys['+'] || keys['=']) M.zoom(1 + 1.6 * dt, innerWidth / 2, innerHeight / 2); if (keys['-'] || keys._) M.zoom(1 - 1.4 * dt, innerWidth / 2, innerHeight / 2); };
 
   // ---- the base image: terrain plus whichever layer is showing
+  const MINI = { mine: '#d9824a', smithy: '#ff6a3a', granary: '#e6c86a', temple: '#f2e6ff', barracks: '#d04a4a', walls: '#9a9a9a', port: '#4aa3ff', library: '#7a5cff', tavern: '#c9863a', workshop: '#b0794a' };
+  const hexRgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
   function paint(w) {
     const d = img.data, T = Civ.T, wint = w.winter ? 0.38 : (w.season > 0.65 ? 0.12 : 0), dr = w.drought > 0 ? 0.35 : 0, N = W * H, L = M.layer, own = w.owner;
     const dens = L === 'density' ? new Float32Array(N) : null; if (dens) for (const p of w.people) { const i = Math.round(p.y) * W + Math.round(p.x); if (i >= 0 && i < N) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const j = i + dy * W + dx; if (j >= 0 && j < N) dens[j] += 0.3; } }
@@ -48,6 +50,8 @@
       else if (t === T.FOREST) c = mix(C.grassD, C.forest, 0.35 + 0.65 * Math.min(1, w.wood[i] / Math.max(1, w.woodMax[i])));
       else if (t === T.HILL) c = mix(C.hill, C.grassD, 0.3); else c = mix(C.mount, C.snow, Math.min(1, ((i * 7919) % 100) / 220 + 0.15));
       if (t >= T.SAND) { if (wint) c = mix(c, C.white, wint); if (dr) c = mix(c, C.dry, dr); if (w.road[i]) c = mix(c, C.road, 0.75); }
+      if (w.dep && w.dep[i]) { const kd = Civ.DEPOSITS[w.dep[i]], known = w.depKnown(w.dep[i]); if (L === 'resources') c = known ? hexRgb(kd.col) : mix(c, C.ink, 0.5); else if (known) c = mix(c, hexRgb(kd.col), 0.45); }
+      else if (L === 'resources' && t >= T.SAND) c = mix(c, C.ink, 0.65);
       if (polit && t >= T.SAND) { const n = nat[own[i]]; if (n) { let col = n.rgb; if (L === 'language') col = Civ.hslToRgb(langHue(n), 0.7, 0.55); else if (L === 'government') col = GOVCOL[n.gov] || n.rgb; c = mix(mix(c, C.ink, 0.15), col, 0.55); } else c = mix(c, C.ink, 0.35); }
       else if (L === 'density') c = mix(mix(c, C.ink, 0.65), [255, 170, 60], Math.min(1, dens[i]));
       else if (L === 'homes') { const b = w.bGrid[i]; c = b >= 0 && w.buildings[b].type === 'house' ? [255, 170, 60] : mix(c, C.ink, 0.6); }
@@ -72,6 +76,16 @@
     else if (b.type === 'police') { c.fillStyle = '#2a4a8a'; c.fillRect(-7, -5, 14, 11); c.fillStyle = '#9ec0ff'; c.fillRect(-7, -7, 14, 3); c.fillStyle = '#ffd24a'; c.beginPath(); c.moveTo(0, -3); c.lineTo(3, -1); c.lineTo(2, 3); c.lineTo(-2, 3); c.lineTo(-3, -1); c.closePath(); c.fill(); }
     else if (b.type === 'market') { c.fillStyle = '#7a5a3a'; c.fillRect(-7, -1, 14, 6); for (let k = 0; k < 4; k++) { c.fillStyle = k % 2 ? '#ffffff' : '#e0503a'; c.fillRect(-7 + k * 3.5, -6, 3.5, 5); } c.fillStyle = '#ffd24a'; c.fillRect(-1, 1, 2, 2); }
     else if (b.type === 'school') { c.fillStyle = '#c9a56a'; c.fillRect(-6, -3, 12, 8); c.fillStyle = '#5b3a8a'; c.beginPath(); c.moveTo(-7, -3); c.lineTo(0, -9); c.lineTo(7, -3); c.closePath(); c.fill(); c.fillStyle = '#ffd24a'; c.fillRect(-0.7, -13, 1.4, 5); c.fillRect(0, -13, 4, 2.5); }
+    else if (b.type === 'mine') { c.fillStyle = '#6b6258'; c.beginPath(); c.moveTo(-7, 5); c.lineTo(-5, -3); c.lineTo(5, -3); c.lineTo(7, 5); c.closePath(); c.fill(); c.fillStyle = '#1a1612'; c.fillRect(-2.5, 0, 5, 5); c.fillStyle = '#8b5a2b'; c.fillRect(-3, -3, 6, 1.5); }
+    else if (b.type === 'smithy') { c.fillStyle = '#5a4a40'; c.fillRect(-6, -2, 12, 7); c.fillStyle = '#2d2622'; c.fillRect(-7, -4, 14, 3); c.fillStyle = '#ff7a2a'; c.fillRect(-2, 0, 4, 3); c.fillStyle = '#3a3a42'; c.fillRect(3, -9, 2.5, 6); if (Math.random() < 0.04) M.smoke.push({ x: b.wx + 0.35, y: b.wy - 0.8, a: 1 }); }
+    else if (b.type === 'granary') { c.fillStyle = '#c9a85a'; c.fillRect(-5, -2, 10, 7); c.fillStyle = '#8a6a2a'; c.beginPath(); c.moveTo(-6, -2); c.lineTo(0, -8); c.lineTo(6, -2); c.closePath(); c.fill(); c.fillStyle = '#5a3f1a'; c.fillRect(-1.5, 1, 3, 4); }
+    else if (b.type === 'temple') { c.fillStyle = '#efe6d2'; c.fillRect(-6, -3, 12, 8); c.fillStyle = '#d8c9a6'; c.beginPath(); c.moveTo(-7, -3); c.lineTo(0, -9); c.lineTo(7, -3); c.closePath(); c.fill(); c.fillStyle = '#b89b5a'; for (let k = 0; k < 4; k++) c.fillRect(-5 + k * 3.2, -3, 1.3, 8); }
+    else if (b.type === 'barracks') { c.fillStyle = '#6a3a3a'; c.fillRect(-7, -3, 14, 8); c.fillStyle = '#a84444'; c.fillRect(-7, -5, 14, 2.5); c.fillStyle = '#ffd24a'; c.fillRect(-0.6, -11, 1.2, 7); c.fillStyle = '#d04a4a'; c.fillRect(0.6, -11, 4, 2.5); }
+    else if (b.type === 'walls') { c.fillStyle = '#9a968c'; c.fillRect(-7, -2, 14, 7); c.fillStyle = '#7a766c'; for (let k = 0; k < 4; k++) c.fillRect(-7 + k * 4, -5, 2.4, 3.5); c.fillStyle = '#4a3a2a'; c.fillRect(-1.5, 1, 3, 4); }
+    else if (b.type === 'port') { c.fillStyle = '#7a5a3a'; c.fillRect(-7, 2, 14, 3); c.fillStyle = '#c9a56a'; c.fillRect(-1, -8, 1.6, 10); c.fillStyle = '#f2f2f2'; c.beginPath(); c.moveTo(0.6, -8); c.lineTo(6, -2); c.lineTo(0.6, -2); c.closePath(); c.fill(); c.fillStyle = '#5a3a2a'; c.fillRect(-6, 0, 12, 2.5); }
+    else if (b.type === 'library') { c.fillStyle = '#7a5cff'; c.fillRect(-6, -3, 12, 8); c.fillStyle = '#4a3a9a'; c.beginPath(); c.moveTo(-7, -3); c.lineTo(0, -9); c.lineTo(7, -3); c.closePath(); c.fill(); c.fillStyle = '#ffe9a8'; for (let k = 0; k < 3; k++) c.fillRect(-4 + k * 3.3, -1, 2, 5); }
+    else if (b.type === 'tavern') { c.fillStyle = '#9a6a3a'; c.fillRect(-6, -3, 12, 8); c.fillStyle = '#6a3a1a'; c.beginPath(); c.moveTo(-7, -3); c.lineTo(0, -8); c.lineTo(7, -3); c.closePath(); c.fill(); c.fillStyle = '#ffd98a'; c.fillRect(-4, -1, 2.4, 2.4); c.fillStyle = '#e8c070'; c.beginPath(); c.arc(4, -4, 2, 0, 7); c.fill(); }
+    else if (b.type === 'workshop') { c.fillStyle = '#b0794a'; c.fillRect(-6, -2, 12, 7); c.fillStyle = '#5a4030'; c.beginPath(); c.moveTo(-7, -2); c.lineTo(-4, -7); c.lineTo(7, -7); c.lineTo(7, -2); c.closePath(); c.fill(); c.fillStyle = '#e8d8b0'; c.fillRect(-4, 0, 3, 3); c.fillRect(1, 0, 3, 3); }
     else if (b.type === 'house') {
       const tr = b.tier;
       if (tr === 0) { c.fillStyle = '#7a5a3a'; c.beginPath(); c.moveTo(0, -6); c.lineTo(6, 5); c.lineTo(-6, 5); c.closePath(); c.fill(); c.fillStyle = '#3a2a1a'; c.fillRect(-1.5, 1, 3, 4); }
@@ -99,7 +113,7 @@
     // buildings
     const k = s / TILE, tt = performance.now();
     for (const b of w.buildings) { if (!b.type || !vis(b.x, b.y)) continue; const px = b.x * s + ox + s / 2, py = b.y * s + oy + s / 2;
-      if (s < 7) { const n = w.nations[b.nation]; c.fillStyle = b.type === 'fire' ? '#ff9a2a' : b.type === 'hospital' ? '#fff' : b.type === 'police' ? '#6b9bff' : b.type === 'market' ? '#ff8a4a' : b.type === 'school' ? '#b07aff' : n ? `rgb(${n.rgb[0]},${n.rgb[1]},${n.rgb[2]})` : '#c9a56a'; const r = Math.max(1.2, s * (b.type === 'house' ? 0.28 : 0.4)); c.fillRect(px - r, py - r, r * 2, r * 2); }
+      if (s < 7) { const n = w.nations[b.nation]; c.fillStyle = b.type === 'fire' ? '#ff9a2a' : b.type === 'hospital' ? '#fff' : b.type === 'police' ? '#6b9bff' : b.type === 'market' ? '#ff8a4a' : b.type === 'school' ? '#b07aff' : MINI[b.type] ? MINI[b.type] : n ? `rgb(${n.rgb[0]},${n.rgb[1]},${n.rgb[2]})` : '#c9a56a'; const r = Math.max(1.2, s * (b.type === 'house' ? 0.28 : 0.4)); c.fillRect(px - r, py - r, r * 2, r * 2); }
       else { c.save(); c.translate(b.x * s + ox + s / 2 - 6 * k, b.y * s + oy + s / 2 - 6 * k); c.scale(k, k); drawBuilding(c, { x: 0, y: 0, wx: b.x, wy: b.y, type: b.type, tier: b.tier, id: b.id }, tt, true); c.restore(); } }
     for (const sm of M.smoke) { c.fillStyle = `rgba(200,200,205,${sm.a * 0.5})`; c.beginPath(); c.arc(sm.x * s + ox, sm.y * s + oy, (2.5 + (1 - sm.a) * 3) * k, 0, 7); c.fill(); sm.y -= 0.02; sm.a -= 0.012; } M.smoke = M.smoke.filter(q => q.a > 0);
     if (s > 9) { c.fillStyle = 'rgba(30,30,40,.75)'; for (const g of w.graves) { if (!vis(g.x, g.y)) continue; const gx = g.x * s + ox, gy = g.y * s + oy; c.fillRect(gx - 0.7 * k, gy - 3 * k, 1.4 * k, 5 * k); c.fillRect(gx - 2 * k, gy - 1.5 * k, 4 * k, 1.2 * k); } }

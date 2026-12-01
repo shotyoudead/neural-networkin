@@ -1,6 +1,6 @@
 // Content pack 1: event deck, wonders, great people, inventions with prerequisites, head-start scenarios.
 const { test } = require('node:test'), assert = require('node:assert/strict'), path = require('path'), fs = require('fs');
-['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js', 'civ_gov.js', 'civ_war.js', 'civ_events.js'].forEach(f => require(path.join(__dirname, '..', '..', 'js', f)));
+['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js', 'civ_gov.js', 'civ_war.js', 'civ_events.js', 'civ_resources.js'].forEach(f => require(path.join(__dirname, '..', '..', 'js', f)));
 const { Civ, Brain } = globalThis, FOUNDERS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'founders.js'), 'utf8').match(/CIV_FOUNDERS = (.*);/s)[1]);
 const mk = (o = {}) => new Civ.World(Object.assign({ seed: 21, nations: 3, brains: Array.from({ length: 42 }, (_, i) => Brain.fromJSON(FOUNDERS[i % FOUNDERS.length])) }, o));
 const finite = w => w.people.every(p => [p.x, p.y, p.health, p.hunger, p.joy, p.stress].every(Number.isFinite)) && w.liveNations().every(n => Number.isFinite(n.treasury) && Number.isFinite(n.opinion) && Number.isFinite(n.unrest));

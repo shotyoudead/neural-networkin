@@ -369,7 +369,7 @@
 
     // returns knowledge gained
     act(p, grid, era) {
-      const t = this.tileAt(p.x, p.y), ym = era.yield * (this.mods ? this.mods.yield : 1) * (0.6 + 0.5 * p.tr.str) * (1 - 0.4 * p.injury) * (1 - 0.35 * p.fatigue) * (this.night && !p.shel ? 0.7 : 1), cn = p.cnt;
+      const t = this.tileAt(p.x, p.y), ym = era.yield * (this.mods ? this.mods.yield : 1) * (0.6 + 0.5 * p.tr.str) * (1 - 0.4 * p.injury) * (1 - 0.35 * p.fatigue) * (this.night && !p.shel ? 0.7 : 1) * (1 + ((this.nations[p.nation] || {}).toolBonus || 0)), cn = p.cnt;
       switch (p.act) {
         case A.move: { const m = Math.hypot(p.mx, p.my); if (m < 0.1) return 0; const s = 0.3 * (0.6 + 0.4 * p.energy); this.moveTo(p, p.mx / m * s, p.my / m * s); return 0; }
         case A.forage: { const a = Math.min(this.food[t], 0.5 * ym, 14 - p.f); if (a > 0.01) { this.food[t] -= a; p.f += a; p.gF = (p.gF || 0) + a; cn.forage++; p.fatigue = Math.min(1, p.fatigue + 0.012); this.produce('f', a, p.nation); return 0.0006; } return 0; }
@@ -536,7 +536,7 @@
     }
 
     yearly() {
-      const era = ERAS[this.era], n = this.people.length; void era; if (this.yearlyEcon) this.yearlyEcon(); if (this.governYear) this.governYear(); if (this.diplomacyYear) this.diplomacyYear(); if (this.eventsYear) this.eventsYear();
+      const era = ERAS[this.era], n = this.people.length; void era; if (this.yearlyEcon) this.yearlyEcon(); if (this.governYear) this.governYear(); if (this.diplomacyYear) this.diplomacyYear(); if (this.tradeYear) this.tradeYear(); if (this.eventsYear) this.eventsYear();
       if (!this.opts.noDisasters) {
         if (this.R() < 0.012 * (this.opts.disasterMult || 1)) { this.drought = 150; this.log('A drought withers the land', 'bad'); }
         if (this.R() < Math.pow(n / 450, 2) * 0.05 * (this.opts.disasterMult || 1) * (1 - this.medicine)) this.plague(null, null, 'A plague sweeps through the crowded settlements');

@@ -96,6 +96,12 @@ async function t(name, fn) { try { await fn(); passed++; console.log('  ok   ' +
     await ev(() => { const w = __world.S.world; w.people.forEach(p => { p.health = -1; }); for (let i = 0; i < 3; i++) w.step(); __world.renderPanels(true); }); await page.waitForTimeout(300); assert.ok(await page.isVisible('#banner')); await page.click('#again'); await page.waitForTimeout(300); assert.ok(!(await page.isVisible('#banner'))); assert.ok((await world()).people > 20);
   });
   await page.screenshot({ path: path.join(root, 'docs', 'world.png') }).catch(() => {});
+  await t('content pack 2: resources layer shows deposits, the economy panel lists stockpiles, trade and the new buildings', async () => {
+    await ev(() => { __world.newWorld({}); const w = __world.S.world; for (let i = 0; i < 120 * 90; i++) w.step(); __world.renderPanels(true); });
+    await page.keyboard.press('8'); assert.equal(await ev(() => __world.UIMap.layer), 'resources'); await page.waitForTimeout(250); assert.ok((await page.textContent('#legendKey')).includes('Copper')); await page.keyboard.press('1');
+    await page.keyboard.press('e'); await page.waitForTimeout(300); assert.ok((await page.$$('#stockTable tbody tr')).length >= 2, 'stockpile rows'); assert.ok((await page.textContent('#newBuildings')).includes('Granary')); assert.ok((await page.textContent('#routes')).length > 5); const fits = await ev(() => { const b = document.getElementById('drawerBody'); return b.scrollWidth <= b.clientWidth + 2; }); assert.ok(fits, 'no horizontal overflow'); await closeWin('econ');
+    const dep = await ev(() => { const w = __world.S.world; for (let i = 0; i < w.dep.length; i++) if (w.dep[i]) { const p = __world.UIMap.toScreen(i % 128 + 0.5, ((i / 128) | 0) + 0.5); return { x: p.x, y: p.y }; } }); await page.mouse.move(dep.x, dep.y); await page.waitForTimeout(300); assert.ok((await page.textContent('#tipBody')).includes('Deposit'), 'tooltip names the deposit');
+  });
   await t('no console or page errors anywhere', async () => assert.deepEqual(errs, []));
   await browser.close(); console.log(`\n${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);
 })();

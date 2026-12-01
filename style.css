@@ -70,3 +70,4 @@ body.nohud #topbar,body.nohud #rail,body.nohud #drawer,body.nohud #legend,body.n
 #drawerBody canvas{max-width:100%}#drawerBody .scroll{max-height:none}#drawerBody #days{max-height:320px}
 @media(max-width:760px){.tb-stats,.tb-time span{display:none}#drawer{width:calc(100vw - var(--rail))!important}#toasts{width:220px}}
 
+.chip{display:inline-block;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:1px 8px;margin:2px 2px 0 0;font-size:11px}.chip b{color:var(--gold)}

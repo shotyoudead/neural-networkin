@@ -64,7 +64,7 @@
     },
     battle(war, A, D) {
       const sa = this.soldiersOf(A), sd = this.soldiersOf(D); war.battles++;
-      const pa = this.armyPower(A), pd = this.armyPower(D) * 1.3 * (ERAS[this.era].tier >= 4 ? 1.1 : 1), ratio = pa / (pa + pd + 1e-9), attackerWins = ratio + (this.R() - 0.5) * 0.35 > 0.5;
+      const pa = this.armyPower(A), pd = this.armyPower(D) * 1.3 * (1 + (this.wallBonus ? this.wallBonus(D) : 0)) * (ERAS[this.era].tier >= 4 ? 1.1 : 1), ratio = pa / (pa + pd + 1e-9), attackerWins = ratio + (this.R() - 0.5) * 0.35 > 0.5;
       const win = attackerWins ? A : D, lose = attackerWins ? D : A, sw = attackerWins ? sa : sd, sl = attackerWins ? sd : sa, k = 0.04 + 0.05 * this.R();
       const cw = Math.max(sw > 0 ? 1 : 0, Math.round(sw * k * 0.7)), cl = Math.max(sl > 0 ? 1 : 0, Math.round(sl * k * 1.5)); this.casualties(win, cw, lose); this.casualties(lose, cl, win);
       { const fp = this.frontPoint(win, lose).front || { x: (A.capital.x + D.capital.x) / 2, y: (A.capital.y + D.capital.y) / 2 }; (this.marks = this.marks || []).push({ x: fp.x, y: fp.y, t: this.tick, win: win.id }); if (this.marks.length > 24) this.marks.shift(); }

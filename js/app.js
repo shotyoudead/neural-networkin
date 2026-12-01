@@ -132,6 +132,13 @@
     $('ecoStats').innerHTML = cards.map(c => `<div class="stat"><div class="k">${c[0]}</div><div class="n" style="font-size:16px">${c[1]}</div><div class="h">${c[2]}</div></div>`).join('');
     $('prices').innerHTML = ['food', 'wood', 'stone'].map(k => `<tr><td>${k}</td><td>${w.market.price[k].toFixed(2)}c</td><td>${w.market.stock[k].toFixed(0)}</td></tr>`).join(''); $('priceNote').textContent = w.can.market ? 'Prices rise when stock runs low and fall when it piles up.' : 'No market yet: people barter surpluses. Currency (an invention) opens markets.';
     const wf = w.workforce, tot = Object.values(wf).reduce((a, b) => a + b, 0) || 1; $('work').innerHTML = Object.entries(wf).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div style="display:grid;grid-template-columns:90px 1fr 36px;gap:6px;align-items:center;font-size:12px"><span>${k}</span>${bar(v / tot, '#6ea0ff')}<span class="hint">${v}</span></div>`).join('') || '<div class="hint">Professions are assigned after the first year.</div>';
+    // nations' stockpiles, production and trade routes (content pack 2)
+    if (w.dep) { const live = w.liveNations(), G = Civ.GOODS, icons = { copper: '🟠', iron: '⚙️', coal: '⚫', salt: '🧂', clay: '🟤' };
+      $('stockTable').innerHTML = `<thead><tr><th>nation</th>${G.map(g => `<th title="${g}">${icons[g]}</th>`).join('')}<th title="yield bonus from tools">🔧</th><th title="tariff">tariff</th></tr></thead><tbody>` + live.map(n => { w.res(n); return `<tr><td><span class="swatch" style="background:${n.color}"></span>${n.name}</td>${G.map(g => `<td>${n.stock[g].toFixed(0)}</td>`).join('')}<td>+${(n.toolBonus * 100).toFixed(0)}%</td><td>${pct(n.tariff)}</td></tr>`; }).join('') + '</tbody>';
+      const rt = Object.values(w.routes).sort((x, y) => y.value - x.value).slice(0, 8); $('routes').innerHTML = rt.length ? rt.map(r => { const a1 = w.nations[r.from], b1 = w.nations[r.to]; return `<div><b>${a1.name}</b> → <b>${b1.name}</b> <span class="dimtxt">${Object.entries(r.goods).map(([g, q]) => q.toFixed(0) + ' ' + g).join(', ')} · ${r.value.toFixed(0)}c</span></div>`; }).join('') : '<span class="dimtxt">no trade routes yet: nations need a shared border or ports, and surplus to sell</span>';
+      const emb = live.flatMap(n => n.embargo.map(id => `${n.name} bans trade with ${(w.nations[id] || {}).name}`)); $('embargoes').innerHTML = emb.length ? emb.map(e => `<div class="bad">${e}</div>`).join('') : '<span class="dimtxt">no embargoes</span>';
+      const bt = {}; for (const b of w.buildings) if (b.type && Civ.RES_BUILDINGS[b.type]) bt[b.type] = (bt[b.type] || 0) + 1; $('newBuildings').innerHTML = Object.keys(Civ.RES_BUILDINGS).map(t => `<span class="chip" title="${Civ.RES_BUILDINGS[t].label}">${Civ.RES_BUILDINGS[t].label} <b>${bt[t] || 0}</b></span>`).join(' ');
+    }
   }
   function renderInfra() {
     const w = S.world, inf = w.infra || w.evaluateInfra(), ers = Civ.ERAS; const lag = inf.lag;
@@ -167,7 +174,7 @@
     const tip = $('tip'), hv = UIMap.hover, m = UIMap.mouse; if (!hv || !m || S.tool !== 'inspect' || !inMap({ x: Math.floor(hv.x), y: Math.floor(hv.y) })) { tip.style.display = 'none'; return; }
     const w = S.world, x = Math.floor(hv.x), y = Math.floor(hv.y), i = y * Civ.W + x, n = w.nations[w.owner[i]], bi = w.bGrid[i], b = bi >= 0 ? w.buildings[bi] : null;
     let near = 0; for (const q of w.people) if (Math.abs(q.x - hv.x) < 3 && Math.abs(q.y - hv.y) < 3) near++;
-    let h = lr('Terrain', TERR[w.terrain[i]] + (w.road[i] ? ' · road' : '') + (w.farm[i] ? ' · farm' : '')); if (b && b.type) h += lr('Building', b.type); if (near) h += lr('People nearby', near);
+    let h = lr('Terrain', TERR[w.terrain[i]] + (w.road[i] ? ' · road' : '') + (w.farm[i] ? ' · farm' : '')); if (b && b.type) h += lr('Building', b.type); if (w.dep && w.dep[i]) h += lr('Deposit', w.depKnown(w.dep[i]) ? `${Civ.DEPOSITS[w.dep[i]].name} (${w.depAmt[i].toFixed(0)})` : 'something underground?'); if (near) h += lr('People nearby', near);
     if (n) h += lr('Nation', `<span class="swatch" style="background:${n.color}"></span><span class="nm">${n.name}</span>`) + lr('Ruler', w.rulerLabel(n)) + lr('Language', n.lang.name || '—');
     $('tipTitle').textContent = `(${x}, ${y})`; $('tipBody').innerHTML = h; tip.style.display = 'block';
     const r = tip.getBoundingClientRect(); tip.style.left = Math.min(m.x + 16, innerWidth - r.width - 8) + 'px'; tip.style.top = Math.min(m.y + 14, innerHeight - r.height - 8) + 'px';
@@ -175,7 +182,7 @@
   function renderLoc() {                                                                         // full details of the pinned place (Place pane)
     const w = S.world, p = S.pin; if (!inMap(p)) { $('locTitle').textContent = 'Click the map'; $('locBody').innerHTML = '<span class="dimtxt">Click any spot on the map to pin it here.</span>'; return; }
     const i = p.y * Civ.W + p.x, t = w.terrain[i], n = w.nations[w.owner[i]], bi = w.bGrid[i], b = bi >= 0 ? w.buildings[bi] : null; let h = '<div class="lp-h">GEOGRAPHY</div>' + lr('Terrain', TERR[t] + (w.road[i] ? ' (road)' : '') + (w.farm[i] ? ' (farm)' : ''));
-    if (w.foodMax[i]) h += lr('Food', `${w.food[i].toFixed(1)} / ${w.foodMax[i].toFixed(0)}`); if (w.woodMax[i]) h += lr('Wood', w.wood[i].toFixed(1)); if (w.stoneMax[i]) h += lr('Stone', w.stone[i].toFixed(1)); if (b && b.type) h += lr('Building', `${b.type}${b.type === 'house' ? ' (tier ' + b.tier + ')' : ''}${b.nation && w.nations[b.nation] ? ' · ' + w.nations[b.nation].name : ''}`);
+    if (w.foodMax[i]) h += lr('Food', `${w.food[i].toFixed(1)} / ${w.foodMax[i].toFixed(0)}`); if (w.woodMax[i]) h += lr('Wood', w.wood[i].toFixed(1)); if (w.stoneMax[i]) h += lr('Stone', w.stone[i].toFixed(1)); if (w.dep && w.dep[i]) h += lr('Deposit', w.depKnown(w.dep[i]) ? `${Civ.DEPOSITS[w.dep[i]].name}, ${w.depAmt[i].toFixed(0)} left` : 'not discovered yet'); if (b && b.type) h += lr('Building', `${b.type}${b.type === 'house' ? ' (tier ' + b.tier + ')' : ''}${b.nation && w.nations[b.nation] ? ' · ' + w.nations[b.nation].name : ''}`);
     if (n) {
       h += '<div class="lp-h">NATION</div>' + lr('Name', `<span class="swatch" style="background:${n.color}"></span><span class="nm">${n.name}</span>`) + lr('Government', Civ.GOV_NAME[n.gov]) + lr('Ruler', w.rulerLabel(n)) + lr('Approval', `${pct(n.popularity)}${n.gov === 'dictatorship' ? ' (propaganda)' : ''}`) + lr('Unrest', pct(Math.min(1, n.unrest))) + lr('Founded', `Year ${Math.floor(n.founded)}`) + lr('Territory', `${n.tiles} tiles · ${n.cities} homes`) + lr('Population', n.pop);
       h += '<div class="lp-h">ECONOMY</div>' + lr('Treasury', n.treasury.toFixed(0) + ' coins') + lr('Taxes', pct(n.tax)) + lr('Repression', pct(n.repression)) + lr('Research edge', n.edge.toFixed(1));
@@ -193,6 +200,7 @@
     if (L === 'political') html = w.liveNations().map(n => `<span><i style="background:${n.color}"></i>${n.name}</span>`).join('');
     else if (L === 'language') html = w.liveNations().map(n => `<span><i style="background:hsl(${UIMap.langHue(n)},70%,55%)"></i>${n.lang.name || n.name}</span>`).join('');
     else if (L === 'government') html = Object.entries(UIMap.GOVCOL).map(([g, c]) => `<span><i style="background:rgb(${c})"></i>${Civ.GOV_NAME[g]}</span>`).join('');
+    else if (L === 'resources') html = Object.values(Civ.DEPOSITS).map(d => `<span><i style="background:${d.col}"></i>${d.name}${w.depKnown ? '' : ''}</span>`).join('') + '<span>dim = not discovered yet</span>';
     else if (L === 'density') html = '<span>darker = emptier, orange = crowded</span>'; else if (L === 'traffic') html = '<span>blue = busy footpaths and roads</span>'; else if (L === 'homes') html = '<span>orange = houses</span>';
     key = L + html; if (key !== S.legendKey) { S.legendKey = key; $('legendKey').innerHTML = html; $('legendMap').textContent = 'Map: ' + (UIMap.layers.find(l => l[0] === L) || [])[1]; }
   }
@@ -300,7 +308,7 @@
   const DRAWER_KEYS = { g: 'world', n: 'nations', p: 'person', l: 'lang', e: 'econ', r: 'infra', o: 'soc', j: 'news', c: 'charts', t: 'tools' };
   window.addEventListener('keydown', e => {
     const t = (e.target || {}).tagName; if (t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA') return; const k = e.key;
-    if (k >= '1' && k <= '7') setLayer(UIMap.layers[+k - 1][0]); else if (k === ' ') { e.preventDefault(); togglePause(); } else if (k === '.' || k === '>') setSpeed(1); else if (k === ',' || k === '<') setSpeed(-1);
+    if (k >= '1' && k <= '8') setLayer(UIMap.layers[+k - 1][0]); else if (k === ' ') { e.preventDefault(); togglePause(); } else if (k === '.' || k === '>') setSpeed(1); else if (k === ',' || k === '<') setSpeed(-1);
     else if (k === 'f' || k === 'F') UIMap.fit(); else if (k === 'h' || k === 'H') toggleHud(); else if (k === 'Escape') { if (Win.cur) Win.close(); else { S.pin = null; S.sel = null; UIMap.sel = null; } $('help').classList.remove('on'); }
     else if (k === '?') $('help').classList.toggle('on'); else if (DRAWER_KEYS[k.toLowerCase()] && !e.ctrlKey && !e.metaKey && !e.altKey) Win.toggle(DRAWER_KEYS[k.toLowerCase()]);
   });

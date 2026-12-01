@@ -10,12 +10,14 @@ Data-driven content that reuses existing rules, so it was the fastest way to add
 - ✅ **70 inventions** (was 25) with prerequisites (`req`) in 7 branches' worth of small bonuses.
 - ✅ **8 new scenarios**: Ice age, Peaceful valley, Plague world, Bronze Age start, Iron Age empires, Medieval kingdoms, Industrial rivals, Two superpowers (`startK` head-start option).
 
-## Content pack 2 — "A richer economy" ⏭ (recommended next)
-- ☐ Resources: copper, tin, iron, coal, salt, clay, fibre; tamed animals (dogs, cattle, horses) as real map entities.
-- ☐ ~12 new buildings: temple, barracks, walls, port, library, mine, smithy, granary, workshop, tavern, aqueduct, bridge.
-- ☐ ~10 new jobs: priest, smith, sailor, scholar, builder, soldier-by-trade, brewer, weaver, potter, fisher.
-- ☐ Every invention that is only a number today gets a real rule (e.g. plough = bigger farms, sailing = coastal trade routes, gunpowder = army multiplier).
-- ☐ Trade routes between nations with prices per nation, embargoes and tariffs.
+## Content pack 2 — "A richer economy" ✅
+- ✅ **5 mineral deposits** on the map (copper, iron, coal, salt, clay) revealed by inventions, with a Resources map layer (key 8) and tooltips.
+- ✅ **10 new buildings**: mine, smithy, granary, temple, barracks, walls, port, library, tavern, workshop. Each is unlocked by an invention and built by nations from their treasury, with sprites and upkeep.
+- ✅ **6 new professions** (priest, smith, sailor, scholar, artisan, brewer) plus miners, hired from the unemployed.
+- ✅ **Production chain**: mines -> stockpiles -> smithy -> tools (a capped yield bonus that wears out). Workshops and ports earn coin, libraries add knowledge, temples and taverns calm people, granaries feed the hungry in famine.
+- ✅ **Real rules for inventions**: bronze, iron, steel and gunpowder raise army strength, barracks and walls matter in battle, compass and fishing boost ports, steel boosts smithies, banking pays interest, railways double trade.
+- ✅ **Trade routes** between nations that share a border or both have ports: surplus metals flow to nations that lack them, with prices, tariffs set by rulers, and embargoes by hostile rulers (Economy panel).
+- ☐ Still open: tamed animals as map entities, bridges, per-nation prices for food, wood and stone.
 
 ## Content pack 3 — "Culture and belief"
 - ☐ Per-nation beliefs, taboos, traditions, festivals, art and music styles.
