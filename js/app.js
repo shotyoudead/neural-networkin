@@ -1,101 +1,39 @@
-// Living World UI: map rendering with day/night, daily-news toasts, clock, tabs (person, language, economy, infrastructure,
-// society, news), god powers, and audio for the invented words.
+// Living World UI: a full-screen map with a camera, floating panels and windows, daily news, nations, language and economy views,
+// god powers, scenarios and the export tools. (Map drawing is in ui_map.js, floating windows in ui_windows.js.)
 (function (G) {
-  const { Civ, Brain, Viz } = G, $ = id => document.getElementById(id), TILE = 12, CW = 960, CH = 624, TPD = Civ.TPD;
+  const { Civ, Brain, Viz, UIMap, Win } = G, $ = id => document.getElementById(id), TPD = Civ.TPD;
   const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128, 256];
-  const S = { world: null, paused: false, sel: null, tool: 'inspect', speedIdx: 2, layer: 'terrain', frame: 0, rateT: performance.now(), rateY: 0, logN: 0, smoke: [], acc: 0, lightR: 1, lastFrame: performance.now(), pending: [], lastToast: 0, tab: 'person', synth: null, lastHeard: 0, talkSeen: 0, dayShown: 0, toastCount: 0 };
-  const base = document.createElement('canvas'); base.width = Civ.W; base.height = Civ.H; const bctx = base.getContext('2d'), img = bctx.createImageData(Civ.W, Civ.H);
-  const dark = document.createElement('canvas'); dark.width = CW; dark.height = CH; const dctx = dark.getContext('2d');
-  const glow = document.createElement('canvas'); glow.width = glow.height = 96; { const g = glow.getContext('2d'), gr = g.createRadialGradient(48, 48, 0, 48, 48, 48); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 96, 96); }
-  const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'], CICON = { greet: '👋', food: '🍖', danger: '⚠️', shelter: '🏠', sick: '🤒', love: '❤️', wood: '🪵', stone: '🪨' };
-
-  function newWorld(seed) {
-    const founders = G.CIV_FOUNDERS, n = 36;
-    const brains = Array.from({ length: n }, (_, i) => { if (!founders || !founders.length) return new Brain(Civ.N_IN, [24, 16], Civ.N_OUT, false); const b = Brain.fromJSON(founders[i % founders.length]); if (i >= founders.length) for (let k = 0; k < b.genome.length; k++) if (Math.random() < 0.02) b.genome[k] += (Math.random() - 0.5) * 0.1; return b; });
-    const w = new Civ.World({ seed, brains }); S.world = w; S.sel = null; S.logN = 0; S.pending = []; S.talkSeen = 0; S.acc = 0; $('log').innerHTML = ''; $('days').innerHTML = ''; $('toasts').innerHTML = ''; $('banner').style.display = 'none';
-    w.onDay = rep => { S.pending.push(rep); };
-    w.log('Humanity begins with ' + n + ' people. They have no words yet. The Stone Age dawns.', 'era');
-  }
-
-  // ---------- rendering
-  const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-  const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-  const C = { deep: hex('#143761'), water: hex('#2c75b0'), sand: hex('#dccb8e'), grassD: hex('#a3a45c'), grassL: hex('#58a040'), forest: hex('#2c6b34'), hill: hex('#8d8767'), mount: hex('#9ca2a8'), snow: hex('#eef3f6'), farm: hex('#d2b84c'), white: hex('#f2f6fa'), dry: hex('#c9b27a'), road: hex('#9a7b52') };
-  function paintTerrain(w) {
-    const d = img.data, T = Civ.T, wint = w.winter ? 0.38 : (w.season > 0.65 ? 0.12 : 0), dr = w.drought > 0 ? 0.35 : 0, N = Civ.W * Civ.H;
-    const dens = S.layer === 'density' ? new Float32Array(N) : null;
-    if (dens) for (const p of w.people) { const i = Math.round(p.y) * Civ.W + Math.round(p.x); if (i >= 0 && i < N) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const j = i + dy * Civ.W + dx; if (j >= 0 && j < N) dens[j] += 0.35; } }
-    for (let i = 0; i < N; i++) {
-      const t = w.terrain[i]; let c;
-      if (t === T.DEEP) c = C.deep; else if (t === T.WATER) c = C.water; else if (t === T.SAND) c = C.sand;
-      else if (t === T.GRASS) c = w.farm[i] ? mix(C.dry, C.farm, Math.min(1, w.food[i] / w.foodMax[i])) : mix(C.grassD, C.grassL, Math.min(1, w.food[i] / Math.max(1, w.foodMax[i])));
-      else if (t === T.FOREST) c = mix(C.grassD, C.forest, 0.35 + 0.65 * Math.min(1, w.wood[i] / Math.max(1, w.woodMax[i])));
-      else if (t === T.HILL) c = mix(C.hill, C.grassD, 0.3); else c = mix(C.mount, C.snow, Math.min(1, ((i * 7919) % 100) / 220 + 0.15));
-      if (t >= T.SAND) { if (wint) c = mix(c, C.white, wint); if (dr) c = mix(c, C.dry, dr); if (w.road[i]) c = mix(c, C.road, 0.75); }
-      if (dens) c = mix(mix(c, [20, 24, 40], 0.65), [255, 170, 60], Math.min(1, dens[i]));
-      if (S.layer === 'homes') { const b = w.bGrid[i]; if (b >= 0 && w.buildings[b].type === 'house') c = [255, 170, 60]; else c = mix(c, [20, 24, 40], 0.6); }
-      if (S.layer === 'traffic') c = mix(mix(c, [20, 24, 40], 0.6), [120, 220, 255], Math.min(1, w.traffic[i] / 40));
-      d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
-    }
-    bctx.putImageData(img, 0, 0);
-  }
-  function drawBuilding(c, b, t) {
-    const x = b.x * TILE + 6, y = b.y * TILE + 6; c.save(); c.translate(x, y);
-    if (b.type === 'fire') { const f = 0.7 + 0.3 * Math.sin(t / 90 + b.id); c.fillStyle = `rgba(255,150,40,${0.25 * f})`; c.beginPath(); c.arc(0, 0, 9, 0, 7); c.fill(); c.fillStyle = '#ff9a2a'; c.beginPath(); c.arc(0, 0, 3 * f + 1, 0, 7); c.fill(); c.fillStyle = '#ffe08a'; c.beginPath(); c.arc(0, -1, 1.5, 0, 7); c.fill(); }
-    else if (b.type === 'monument') { c.fillStyle = '#e8e2d0'; c.beginPath(); c.moveTo(0, -11); c.lineTo(5, 5); c.lineTo(-5, 5); c.closePath(); c.fill(); c.strokeStyle = '#8b8470'; c.stroke(); }
-    else if (b.type === 'hospital') { c.fillStyle = '#f2f4f8'; c.fillRect(-7, -6, 14, 12); c.strokeStyle = '#9aa3b5'; c.strokeRect(-7, -6, 14, 12); c.fillStyle = '#e03a4a'; c.fillRect(-1.5, -4, 3, 8); c.fillRect(-4, -1.5, 8, 3); }
-    else if (b.type === 'police') { c.fillStyle = '#2a4a8a'; c.fillRect(-7, -5, 14, 11); c.fillStyle = '#9ec0ff'; c.fillRect(-7, -7, 14, 3); c.fillStyle = '#ffd24a'; c.beginPath(); c.moveTo(0, -3); c.lineTo(3, -1); c.lineTo(2, 3); c.lineTo(-2, 3); c.lineTo(-3, -1); c.closePath(); c.fill(); }
-    else if (b.type === 'market') { c.fillStyle = '#7a5a3a'; c.fillRect(-7, -1, 14, 6); for (let k = 0; k < 4; k++) { c.fillStyle = k % 2 ? '#ffffff' : '#e0503a'; c.fillRect(-7 + k * 3.5, -6, 3.5, 5); } c.fillStyle = '#ffd24a'; c.fillRect(-1, 1, 2, 2); }
-    else if (b.type === 'school') { c.fillStyle = '#c9a56a'; c.fillRect(-6, -3, 12, 8); c.fillStyle = '#5b3a8a'; c.beginPath(); c.moveTo(-7, -3); c.lineTo(0, -9); c.lineTo(7, -3); c.closePath(); c.fill(); c.fillStyle = '#ffd24a'; c.fillRect(-0.7, -13, 1.4, 5); c.fillRect(0, -13, 4, 2.5); }
-    else if (b.type === 'house') {
-      const tr = b.tier;
-      if (tr === 0) { c.fillStyle = '#7a5a3a'; c.beginPath(); c.moveTo(0, -6); c.lineTo(6, 5); c.lineTo(-6, 5); c.closePath(); c.fill(); c.fillStyle = '#3a2a1a'; c.fillRect(-1.5, 1, 3, 4); }
-      else if (tr === 1) { c.fillStyle = '#a0764a'; c.fillRect(-5, -1, 10, 6); c.fillStyle = '#d2b36a'; c.beginPath(); c.moveTo(-7, -1); c.lineTo(0, -8); c.lineTo(7, -1); c.closePath(); c.fill(); }
-      else if (tr === 2) { c.fillStyle = '#c9b48a'; c.fillRect(-5, -2, 10, 7); c.fillStyle = '#b5532f'; c.beginPath(); c.moveTo(-7, -2); c.lineTo(0, -8); c.lineTo(7, -2); c.closePath(); c.fill(); c.fillStyle = '#4a3a2a'; c.fillRect(-1, 1, 2.5, 4); }
-      else if (tr === 3) { c.fillStyle = '#a8553f'; c.fillRect(-5.5, -3, 11, 8); c.fillStyle = '#6b3a2e'; c.beginPath(); c.moveTo(-7, -3); c.lineTo(0, -9); c.lineTo(7, -3); c.closePath(); c.fill(); c.fillStyle = '#ffd98a'; c.fillRect(-3, -1, 2, 2); c.fillRect(1, -1, 2, 2); }
-      else if (tr === 4) { c.fillStyle = '#b9b3a6'; c.fillRect(-5, -7, 10, 12); c.fillStyle = '#7a3b30'; c.beginPath(); c.moveTo(-6.5, -7); c.lineTo(0, -12); c.lineTo(6.5, -7); c.closePath(); c.fill(); c.fillStyle = '#ffd98a'; c.fillRect(-3, -5, 2, 2); c.fillRect(1, -5, 2, 2); c.fillRect(-3, -1, 2, 2); c.fillRect(1, -1, 2, 2); }
-      else if (tr === 5) { c.fillStyle = '#7d4a3a'; c.fillRect(-6, -4, 12, 9); c.fillStyle = '#4a4a52'; c.fillRect(2, -11, 3, 8); if (Math.random() < 0.05) S.smoke.push({ x: x + 3.5, y: y - 11, a: 1 }); c.fillStyle = '#ffd98a'; c.fillRect(-4, -2, 2, 2); c.fillRect(-1, -2, 2, 2); }
-      else { c.fillStyle = '#5b7fa6'; c.fillRect(-4, -13, 8, 18); c.fillStyle = '#cfe6ff'; for (let k = 0; k < 4; k++) { c.fillRect(-3, -11 + k * 4, 2, 2); c.fillRect(1, -11 + k * 4, 2, 2); } }
-    }
-    c.restore();
-  }
+  const S = { world: null, paused: false, sel: null, tool: 'inspect', speedIdx: 2, frame: 0, rateT: performance.now(), rateY: 0, logN: 0, acc: 0, lastFrame: performance.now(), pending: [], lastToast: 0, synth: null, lastHeard: 0, talkSeen: 0, toastCount: 0, pin: null, natSel: 0, scenario: 'balanced', night: true, bubbles: true, ioTab: 'json', legendKey: '' };
+  const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'], CICON = { greet: '👋', food: '🍖', danger: '⚠️', shelter: '🏠', sick: '🤒', love: '❤️', wood: '🪵', stone: '🪨' }, TERR = ['Deep sea', 'Shallows', 'Beach', 'Grassland', 'Forest', 'Hills', 'Mountains'];
+  const SCENARIOS = {
+    balanced: { name: 'Balanced world', nations: 4, opts: {}, desc: 'Four tribes on a varied land. A bit of everything.' },
+    lonely: { name: 'One lonely tribe', nations: 1, opts: {}, desc: 'A single people, no neighbours: watch one civilisation grow, split and change alone.' },
+    crowded: { name: 'Crowded continent', nations: 6, opts: {}, desc: 'Six tribes and little room: borders, rivalry and wars come early.' },
+    eden: { name: 'Fertile Eden', nations: 4, opts: { foodMult: 1.4, disasterMult: 0.4 }, desc: 'Rich land and few disasters: fast growth and early cities.' },
+    harsh: { name: 'Harsh land', nations: 3, opts: { foodMult: 0.65, disasterMult: 2 }, desc: 'Scarce food, frequent plagues and droughts. Survival is hard.' },
+    warring: { name: 'Warring states', nations: 4, opts: { hawk: 0.25 }, desc: 'Hawkish rulers: expect many wars and shifting borders.' },
+  };
   const speedNow = () => SPEEDS[S.speedIdx], dayRate = () => speedNow() * 60 / TPD;
   function hourNow() { const w = S.world, sub = speedNow() < 1 ? S.acc : 0; return (((w.tick % TPD) + sub) / TPD) * 24; }
-  function render(t, dt) {
-    const w = S.world, cv = $('map'), c = cv.getContext('2d'); paintTerrain(w);
-    c.imageSmoothingEnabled = false; c.drawImage(base, 0, 0, CW, CH);
-    for (const b of w.buildings) if (b.type) drawBuilding(c, b, t);
-    for (const s of S.smoke) { c.fillStyle = `rgba(200,200,205,${s.a * 0.5})`; c.beginPath(); c.arc(s.x, s.y, 2.5 + (1 - s.a) * 3, 0, 7); c.fill(); s.y -= 0.25; s.a -= 0.012; } S.smoke = S.smoke.filter(s => s.a > 0);
-    c.fillStyle = 'rgba(30,30,40,.75)'; for (const g of w.graves) { const gx = g.x * TILE + 6, gy = g.y * TILE + 6; c.fillRect(gx - 0.7, gy - 3, 1.4, 5); c.fillRect(gx - 2, gy - 1.5, 4, 1.2); }
-    const night = w.night, slow = speedNow() <= 4;
-    if (S.layer !== 'density') for (const p of w.people) {
-      const child = p.ageT < 10 * Civ.YEAR, x = p.x * TILE + 6, y = p.y * TILE + 6;
-      const col = p.jail > 0 ? '#8b97c4' : p.job === 'police' ? '#2b55d6' : p.job === 'doctor' ? '#ffffff' : child ? '#ffffff' : p.sick > 0.3 ? '#9be37a' : p.female ? '#ff9ecb' : '#6ea0ff';
-      c.fillStyle = col; c.beginPath(); c.arc(x, y, child ? 1.6 : 2.6, 0, 7); c.fill();
-      if (p.job === 'police') { c.strokeStyle = '#ffd24a'; c.lineWidth = 1; c.beginPath(); c.arc(x, y, 3.6, 0, 7); c.stroke(); }
-      else if (p.job === 'doctor') { c.fillStyle = '#e03a4a'; c.fillRect(x - 0.6, y - 2, 1.2, 4); c.fillRect(x - 2, y - 0.6, 4, 1.2); }
-      if (p.wanted > 0) { c.strokeStyle = '#ff3b3b'; c.lineWidth = 1.2; c.beginPath(); c.arc(x, y, 4.2, 0, 7); c.stroke(); }
-      if (p.preg > 0) { c.strokeStyle = '#ff9ecb'; c.lineWidth = 1; c.beginPath(); c.arc(x, y, 4, 0, 7); c.stroke(); }
-      if (p.mood === 'Angry' && !child) { c.fillStyle = '#ff3b3b'; c.fillRect(x - 0.6, y - 6, 1.2, 2.4); }
-      if (slow && p.act === Civ.A.rest && (night || p.fatigue > 0.6) && !child) { c.fillStyle = 'rgba(190,210,255,.9)'; c.font = '8px ui-monospace,monospace'; c.fillText('z', x + 3, y - 3); }
-    }
-    // speech bubbles: the words people are saying right now
-    if ($('bubbles').checked && speedNow() <= 2) { c.font = 'bold 9px ui-monospace,monospace'; c.textAlign = 'center'; for (const tk of w.talks.slice(-14)) { const age = w.tick - tk.t; if (age > 5) continue; const sp = w.byId.get(tk.a), li = w.byId.get(tk.b); if (!sp) continue; const sx = sp.x * TILE + 6, sy = sp.y * TILE + 6;
-      if (li) { c.strokeStyle = tk.ok ? 'rgba(93,255,160,.5)' : 'rgba(255,107,107,.45)'; c.lineWidth = 1; c.beginPath(); c.moveTo(sx, sy); c.lineTo(li.x * TILE + 6, li.y * TILE + 6); c.stroke(); }
-      const tw = c.measureText(tk.word).width + 8; c.fillStyle = 'rgba(14,20,46,.88)'; c.fillRect(sx - tw / 2, sy - 20, tw, 12); c.strokeStyle = tk.ok ? '#5dffa0' : '#ff9a6b'; c.strokeRect(sx - tw / 2, sy - 20, tw, 12); c.fillStyle = '#ffd37a'; c.fillText(tk.word, sx, sy - 11); } c.textAlign = 'left'; }
-    if (S.sel && S.sel.alive) { const x = S.sel.x * TILE + 6, y = S.sel.y * TILE + 6; c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 8, 0, 7); c.stroke(); c.strokeStyle = 'rgba(255,255,255,.2)'; c.beginPath(); c.arc(x, y, 7 * TILE, 0, 7); c.stroke(); }
-    // day / night: a smoothed light level (so fast-forward doesn't strobe) with glowing windows and fires
-    const target = w.lightAt(hourNow()), tau = Math.min(4, Math.max(0.02, 0.08 * dayRate())), a = 1 - Math.exp(-dt / 1000 / tau); S.lightR += (target - S.lightR) * Math.min(1, a);
-    const dk = $('nightOn').checked ? 1 - S.lightR : 0;
-    if (dk > 0.02) {
-      dctx.globalCompositeOperation = 'source-over'; dctx.clearRect(0, 0, CW, CH); dctx.fillStyle = `rgba(6,10,40,${0.66 * dk})`; dctx.fillRect(0, 0, CW, CH); dctx.globalCompositeOperation = 'destination-out'; dctx.globalAlpha = Math.min(1, dk * 1.4);
-      for (const b of w.buildings) { if (!b.type) continue; const r = b.type === 'fire' ? 30 + 5 * Math.sin(t / 110 + b.id) : b.type === 'house' ? 15 + b.tier * 1.5 : 22; dctx.drawImage(glow, b.x * TILE + 6 - r, b.y * TILE + 6 - r, r * 2, r * 2); }
-      dctx.globalAlpha = 1; c.drawImage(dark, 0, 0);
-      c.fillStyle = 'rgba(255,214,120,.85)'; for (const b of w.buildings) if (b.type === 'house' && dk > 0.4) c.fillRect(b.x * TILE + 5, b.y * TILE + 5, 2, 2);
-    }
+
+  // ---------- worlds
+  function makeBrains(n, brainJson) {
+    const founders = G.CIV_FOUNDERS;
+    return Array.from({ length: n }, (_, i) => {
+      if (brainJson) { const b = Brain.fromJSON(brainJson); if (i) for (let k = 0; k < b.genome.length; k++) if (Math.random() < 0.02) b.genome[k] += (Math.random() - 0.5) * 0.08; return b; }
+      if (!founders || !founders.length) return new Brain(Civ.N_IN, [24, 16], Civ.N_OUT, false);
+      const b = Brain.fromJSON(founders[i % founders.length]); if (i >= founders.length) for (let k = 0; k < b.genome.length; k++) if (Math.random() < 0.02) b.genome[k] += (Math.random() - 0.5) * 0.1; return b;
+    });
+  }
+  function newWorld(spec = {}) {
+    const sc = SCENARIOS[spec.scenario || S.scenario] || SCENARIOS.balanced, N = spec.nations || +$('nats').value || sc.nations, seed = spec.seed || +$('seed').value || 7;
+    const w = new Civ.World(Object.assign({ seed, nations: N, brains: makeBrains(14 * N, spec.brainJson) }, sc.opts));
+    S.world = w; S.sel = null; S.pin = null; S.natSel = 0; S.logN = 0; S.pending = []; S.talkSeen = 0; S.acc = 0; S.dictKey = ''; $('log').innerHTML = ''; $('days').innerHTML = ''; $('toasts').innerHTML = ''; $('banner').style.display = 'none';
+    w.onDay = rep => { S.pending.push(rep); };
+    w.log(`${N} tribe${N > 1 ? 's' : ''} begin${N > 1 ? '' : 's'}: ${w.liveNations().map(n => n.name).join(', ')}. They have no words yet. The Stone Age dawns.`, 'era');
+    UIMap.sel = null; UIMap.fit(); S.scenarioName = sc.name; S.legendKey = '';
   }
 
-  // ---------- clock, ribbon, toasts
   function drawClock(h, light) {
     const c = $('clock').getContext('2d'), s = 92, r = 40; c.clearRect(0, 0, s, s); c.save(); c.translate(46, 46);
     c.fillStyle = light > 0.3 ? 'rgba(255,214,120,.25)' : 'rgba(80,100,200,.35)'; c.beginPath(); c.arc(0, 0, r, 0, 7); c.fill(); c.strokeStyle = 'rgba(255,255,255,.45)'; c.lineWidth = 2; c.stroke();
@@ -103,13 +41,7 @@
     const ha = (h % 12) / 12 * 6.2832, ma = (h % 1) * 6.2832; c.strokeStyle = '#fff'; c.lineWidth = 3; c.beginPath(); c.moveTo(0, 0); c.lineTo(Math.sin(ha) * 20, -Math.cos(ha) * 20); c.stroke(); c.lineWidth = 1.5; c.beginPath(); c.moveTo(0, 0); c.lineTo(Math.sin(ma) * 30, -Math.cos(ma) * 30); c.stroke();
     c.font = '15px system-ui'; c.textAlign = 'center'; c.fillText(light > 0.3 ? '☀️' : '🌙', 0, 28); c.restore();
   }
-  function renderRibbon() {
-    const w = S.world, h = hourNow(), hh = Math.floor(h), mm = Math.floor((h - hh) * 60), alive = w.people.length, season = SEASONS[Math.min(3, (w.season * 4) | 0)];
-    const temp = Math.round(11 + 13 * Math.sin((w.season - 0.15) * 6.2832) - (w.night ? 5 : 0) + 3 * S.lightR);
-    $('rDay').textContent = w.dayNo.toLocaleString(); $('rClock').textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'); $('rYear').textContent = `Y${Math.floor(w.year).toLocaleString()} · d${w.dayOfYear}/${Civ.DPY} · ${season}`;
-    $('rEra').textContent = Civ.ERAS[w.era].name; $('rPop').textContent = alive; $('rSick').textContent = w.people.filter(p => p.sick > 0.2).length; $('rDead').textContent = Object.values(w.deaths).reduce((a, b) => a + b, 0).toLocaleString();
-    $('rTre').textContent = w.can.market ? w.treasury.toFixed(0) + 'c' : '—'; $('rTemp').textContent = temp + '°C'; drawClock(h, w.lightAt(h));
-  }
+
   function mergeReports(reps) {
     if (reps.length === 1) return { head: `Day ${reps[0].day.toLocaleString()} · Year ${Math.floor(reps[0].year)} · ${reps[0].era}`, lines: reps[0].lines, kind: classify(reps[0].lines) };
     const first = reps[0], last = reps[reps.length - 1], seen = new Set(), all = []; let delta = 0;
@@ -142,14 +74,12 @@
     const tk = S.sel ? (fresh.find(t => t.a === S.sel.id || t.b === S.sel.id) || fresh[0]) : fresh[0]; S.lastHeard = now; playWord(tk.w, 0.8);
   }
 
-  // ---------- panels
+
+  // ---------- panels (kept)
   const bar = (v, col) => `<div class="bar2"><i style="width:${Math.max(0, Math.min(1, v)) * 100}%;background:${col}"></i></div>`, row = (k, v, extra) => `<span>${k}</span>${v}<span>${extra}</span>`;
   const pct = v => (v * 100).toFixed(0) + '%';
   function renderCommon() {
     const w = S.world, e = Civ.ERAS[w.era], nx = Civ.ERAS[w.era + 1], ps = w.people, st = w.stats[w.stats.length - 1] || {};
-    $('eraName').textContent = e.name; $('eraDesc').textContent = e.desc;
-    $('eraBar').innerHTML = Civ.ERAS.map((_, i) => `<i class="${i < w.era ? 'on' : i === w.era ? 'cur' : ''}" title="${Civ.ERAS[i].name}"></i>`).join('');
-    $('eraProg').textContent = (nx ? `Knowledge ${w.K.toFixed(0)} / ${nx.at}  →  ${nx.name}  (${Math.min(100, (w.K - e.at) / (nx.at - e.at) * 100).toFixed(0)}%)` : `Knowledge ${w.K.toFixed(0)} — the modern age`) + ` · ${w.inventions.length}/${Civ.INVENTIONS.length} inventions`;
     const houses = w.buildings.filter(b => b.type === 'house'), deaths = Object.values(w.deaths).reduce((a, b) => a + b, 0), inf = w.infra;
     const cards = [['Population', ps.length, `${w.births} born · ${deaths} died`], ['Generation', (st.gen || 0).toFixed(1), `avg age ${(st.age || 0).toFixed(0)}y`], ['Houses', houses.length, `${pct(st.homed || 0)} housed`],
       ['Hospitals', w.count('hospital'), `${w.doctors} doctors`], ['Police', w.count('police'), `${w.officers} officers · ${w.arrests} arrests`], ['Crimes', w.crimes, `${w.thefts} thefts · ${w.murders} murders`],
@@ -165,6 +95,7 @@
     Viz.drawChart($('chPers'), ['brave', 'social', 'greed', 'aggr', 'honest', 'curious'].map((k, i) => ({ data: s.map(x => x[k]), color: ['#6ea0ff', '#5dffa0', '#ffb347', '#ff6b6b', '#b98cff', '#ffffff'][i] })), { min: 0, max: 1, xlabel: 'time' });
     Viz.drawChart($('chEco'), [{ data: s.map(x => x.coin || 0), color: '#ffb347' }, { data: s.map(x => (x.gini || 0) * 10), color: '#ff6b6b' }, { data: s.map(x => (x.treasury || 0) / 100), color: '#5dffa0' }], { min: 0, xlabel: 'time' });
     Viz.drawChart($('chLang'), [{ data: s.map(x => (x.agree || 0) * 100), color: '#ffb347' }, { data: s.map(x => (x.understood || 0) * 100), color: '#5dffa0' }, { data: s.map(x => (x.vocab || 0) / 5), color: '#6ea0ff' }], { min: 0, xlabel: 'time' });
+    Viz.drawChart($('chNat'), [{ data: s.map(x => x.nations || 0), color: '#6ea0ff' }, { data: s.map(x => (x.wars || 0) * 5), color: '#ff6b6b' }, { data: s.map(x => (x.dicts || 0) * 5), color: '#ffb347' }], { min: 0, xlabel: 'time' });
     Viz.drawChart($('chInfra'), [{ data: s.map(x => x.infra || 0), color: '#5dffa0' }, { data: s.map(x => (x.inventions || 0) * 2), color: '#ffb347' }, { data: s.map(x => (x.roads || 0) / 4), color: '#6ea0ff' }], { min: 0, xlabel: 'time' });
   }
   function renderPerson() {
@@ -186,11 +117,6 @@
     $('pStory').innerHTML = p.story.slice().reverse().map(t => `<div style="padding:1px 0;border-bottom:1px solid var(--line)">${t}</div>`).join('');
     Viz.drawNetwork($('net'), p.brain, { in: Civ.INPUT_NAMES, out: Civ.OUTPUT_NAMES });
     $('outs').innerHTML = ['dir x', 'dir y', ...Civ.ACTIONS].map((n, i) => { const v = p.out[i] || 0, wd = Math.abs(v) * 50; return i < 2 || i - 2 === p.act ? `<span>${n}</span><div class="bar"><b style="left:${v < 0 ? 50 - wd : 50}%;width:${wd}%;background:${v >= 0 ? '#5dffa0' : '#ff6b6b'}"></b></div><span>${v.toFixed(2)}</span>` : ''; }).join('');
-  }
-  function renderLang() {
-    const w = S.world, d = w.dictionary(), st = w.stats[w.stats.length - 1] || {}; $('langHead').textContent = `· agreement ${pct(st.agree || 0)} · ${w.langStats.invented} words invented`;
-    $('dict').innerHTML = d.map(x => `<tr><td>${CICON[x.concept]} ${x.concept}</td><td class="word">${x.text}</td><td>${x.word ? pct(x.share) : '—'}</td><td>${x.variants}</td><td>${x.word ? `<button data-w="${x.word.join(',')}" style="padding:1px 7px">▶</button>` : ''}</td></tr>`).join('');
-    $('convs').innerHTML = w.talks.slice(-16).reverse().map(t => `<div style="padding:2px 0;border-bottom:1px solid var(--line)">${t.an} → ${t.bn}: <span class="word" style="font-size:12px">${t.word}</span> <span class="hint">(${CICON[t.c]} ${t.c})</span> <span style="color:${t.ok ? '#5dffa0' : '#ff9a6b'}">${t.ok ? '✓' : '✗'}${t.hint ? ' ➜' : ''}</span> <button data-w="${t.w.join(',')}" style="padding:0 5px;font-size:10px">▶</button></div>`).join('') || '<div class="hint">No one has spoken yet.</div>';
   }
   function renderEcon() {
     const w = S.world, st = w.stats[w.stats.length - 1] || {}, ps = w.people, adults = ps.filter(p => p.ageT > 14 * Civ.YEAR), employed = adults.filter(p => p.job || p.occ).length;
@@ -215,50 +141,150 @@
     $('obits').innerHTML = w.obits.slice(-14).reverse().map(o => `<div style="padding:2px 0;border-bottom:1px solid var(--line)"><b>${o.name}</b>, ${o.age} — ${o.detail} <span class="hint">(Y${o.year}, gen ${o.gen})</span></div>`).join('') || '<div class="hint">No one has died yet.</div>';
   }
   function renderLog() { const w = S.world; while (S.logN < w.events.length) { const ev = w.events[S.logN++]; $('log').insertAdjacentHTML('afterbegin', `<div class="${ev.kind}"><b>Y${ev.year.toLocaleString()}</b> ${ev.text}</div>`); } }
-  function renderPanels() {
-    renderRibbon(); renderCommon(); renderLog(); const w = S.world;
-    ({ person: renderPerson, lang: renderLang, econ: renderEcon, infra: renderInfra, soc: renderSoc, log: () => {} })[S.tab]();
+
+  // ---------- floating panels: time, location, chronicle, legend
+  function renderTime() {
+    const w = S.world, e = Civ.ERAS[w.era], nx = Civ.ERAS[w.era + 1], h = hourNow(), hh = Math.floor(h), mm = Math.floor((h - hh) * 60), live = w.liveNations();
+    const temp = Math.round(11 + 13 * Math.sin((w.season - 0.15) * 6.2832) - (w.night ? 5 : 0) + 3 * (UIMap.lightR || 1));
+    $('tpYear').textContent = `Year ${Math.floor(w.year).toLocaleString()}`; $('tpEra').textContent = `${e.name} · ${SEASONS[Math.min(3, (w.season * 4) | 0)]}${w.drought > 0 ? ' · DROUGHT' : ''}`; $('tpMode').textContent = `${S.scenarioName || ''} · ${(UIMap.layers.find(l => l[0] === UIMap.layer) || [])[1]}`;
+    $('tpDay').textContent = w.dayNo.toLocaleString(); $('tpClock').textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'); $('tpTemp').textContent = temp + '°C'; $('tpPop').textContent = w.people.length.toLocaleString(); $('tpNations').textContent = live.length;
+    $('tpLangs').textContent = new Set(live.map(n => n.lang.name || n.name)).size; $('tpWars').textContent = w.wars.filter(x => x.active).length; $('tpSick').textContent = w.people.filter(p => p.sick > 0.2).length; $('tpDead').textContent = Object.values(w.deaths).reduce((a, b) => a + b, 0).toLocaleString();
+    drawClock(h, w.lightAt(h));
+    $('eraBar').innerHTML = Civ.ERAS.map((_, i) => `<i class="${i < w.era ? 'on' : i === w.era ? 'cur' : ''}" title="${Civ.ERAS[i].name}"></i>`).join('');
+    $('eraProg').textContent = (nx ? `Knowledge ${w.K.toFixed(0)} / ${nx.at}  →  ${nx.name}  (${Math.min(100, (w.K - e.at) / (nx.at - e.at) * 100).toFixed(0)}%)` : `Knowledge ${w.K.toFixed(0)}: the modern age`) + ` · ${w.inventions.length}/${Civ.INVENTIONS.length} inventions`;
+  }
+  const lr = (a, b) => `<div class="lp-r"><span>${a}</span><span>${b}</span></div>`;
+  function renderLoc() {
+    const w = S.world, hv = UIMap.hover, p = S.pin || (hv ? { x: Math.floor(hv.x), y: Math.floor(hv.y) } : null); if (!p || p.x < 0 || p.y < 0 || p.x >= Civ.W || p.y >= Civ.H) return;
+    const i = p.y * Civ.W + p.x, t = w.terrain[i], n = w.nations[w.owner[i]], bi = w.bGrid[i], b = bi >= 0 ? w.buildings[bi] : null; let h = '<div class="lp-h">GEOGRAPHY</div>' + lr('Terrain', TERR[t] + (w.road[i] ? ' (road)' : '') + (w.farm[i] ? ' (farm)' : ''));
+    if (w.foodMax[i]) h += lr('Food', `${w.food[i].toFixed(1)} / ${w.foodMax[i].toFixed(0)}`); if (w.woodMax[i]) h += lr('Wood', w.wood[i].toFixed(1)); if (w.stoneMax[i]) h += lr('Stone', w.stone[i].toFixed(1)); if (b && b.type) h += lr('Building', `${b.type}${b.type === 'house' ? ' (tier ' + b.tier + ')' : ''}${b.nation && w.nations[b.nation] ? ' · ' + w.nations[b.nation].name : ''}`);
+    if (n) {
+      h += '<div class="lp-h">NATION</div>' + lr('Name', `<span class="swatch" style="background:${n.color}"></span><span class="nm">${n.name}</span>`) + lr('Government', Civ.GOV_NAME[n.gov]) + lr('Ruler', w.rulerLabel(n)) + lr('Approval', `${pct(n.popularity)}${n.gov === 'dictatorship' ? ' (propaganda)' : ''}`) + lr('Unrest', pct(Math.min(1, n.unrest))) + lr('Founded', `Year ${Math.floor(n.founded)}`) + lr('Territory', `${n.tiles} tiles · ${n.cities} homes`) + lr('Population', n.pop);
+      h += '<div class="lp-h">ECONOMY</div>' + lr('Treasury', n.treasury.toFixed(0) + ' coins') + lr('Taxes', pct(n.tax)) + lr('Repression', pct(n.repression)) + lr('Research edge', n.edge.toFixed(1));
+      const sol = w.soldiersOf(n), wars = w.warsOf(n); h += '<div class="lp-h">MILITARY</div>' + lr('Soldiers', `${sol} (${pct(n.milFrac)} of adults)`) + lr('Power', w.armyPower(n).toFixed(0)) + lr('Forces', w.unitName()) + lr('Weariness', pct(n.weary));
+      for (const wr of wars) { const o = w.nations[wr.a === n.id ? wr.d : wr.a]; h += lr(`<span class="bad">AT WAR</span>`, `${wr.a === n.id ? 'attacking' : 'defending vs'} ${o.name}`) + lr('', `<span class="dimtxt">${wr.battles} battles · ${wr.loss[n.id]} lost · ${wr.captured} settlements</span>`); }
+      h += '<div class="lp-h">LANGUAGE</div>' + lr('Language', n.lang.name || '—') + lr('Greeting', `<span class="word" style="font-size:12px">${n.lang.greet}</span>`) + lr('Agreement', pct(w.languageAgreement(n.id)));
+      const ev = w.events.filter(e => e.text.includes(n.name)).slice(-3).reverse(); if (ev.length) h += '<div class="lp-h">RECENT HISTORY</div>' + ev.map(e => `<div class="dimtxt">[Y${e.year}] ${e.text}</div>`).join('');
+    } else h += '<div class="lp-h">NATION</div>' + lr('Unclaimed', t >= 2 ? 'free land' : 'open water');
+    $('locTitle').textContent = `Location (${p.x}, ${p.y})${S.pin ? ' 📌' : ''}`; $('locBody').innerHTML = h;
+  }
+  function renderChronicle() { const w = S.world, ev = w.events.slice(-9).reverse(); $('chronList').innerHTML = ev.map(e => `<div class="ch-e ${e.kind}"><span class="y">${e.year.toLocaleString()} CE</span> ${e.text}</div>`).join(''); }
+  function renderLegend() {
+    const w = S.world, L = UIMap.layer; let key = '', html = '';
+    if (L === 'political') html = w.liveNations().map(n => `<span><i style="background:${n.color}"></i>${n.name}</span>`).join('');
+    else if (L === 'language') html = w.liveNations().map(n => `<span><i style="background:hsl(${UIMap.langHue(n)},70%,55%)"></i>${n.lang.name || n.name}</span>`).join('');
+    else if (L === 'government') html = Object.entries(UIMap.GOVCOL).map(([g, c]) => `<span><i style="background:rgb(${c})"></i>${Civ.GOV_NAME[g]}</span>`).join('');
+    else if (L === 'density') html = '<span>darker = emptier, orange = crowded</span>'; else if (L === 'traffic') html = '<span>blue = busy footpaths and roads</span>'; else if (L === 'homes') html = '<span>orange = houses</span>';
+    key = L + html; if (key !== S.legendKey) { S.legendKey = key; $('legendKey').innerHTML = html; $('legendMap').textContent = 'Map: ' + (UIMap.layers.find(l => l[0] === L) || [])[1]; }
+  }
+  function setLayer(id) { UIMap.layer = id; $('layer').value = id; S.legendKey = ''; renderLegend(); }
+
+  // ---------- nations, languages, wars (windows)
+  function selectNation(id, focus) { S.natSel = id; const n = S.world.nations[id]; if (n && focus) UIMap.focus(n.capital.x + 0.5, n.capital.y + 0.5, 12); Win.open('nations'); renderNations(); }
+  function renderNations() {
+    const w = S.world, ns = w.nations.filter(Boolean).sort((a, b) => (b.alive - a.alive) || b.pop - a.pop); if (!S.natSel || !w.nations[S.natSel]) S.natSel = (ns.find(n => n.alive) || ns[0] || {}).id || 0;
+    $('natTable').querySelector('tbody').innerHTML = ns.map(n => `<tr class="clk ${n.id === S.natSel ? 'sel' : ''}" data-n="${n.id}"><td><span class="swatch" style="background:${n.color}"></span></td><td><b>${n.name}</b>${n.alive ? '' : ' ☠'}</td><td>${Civ.GOV_NAME[n.gov]}<br><span class="hint">${n.alive ? w.rulerLabel(n) : 'fallen'}</span></td><td>${n.pop}</td><td>${n.alive ? pct(n.popularity) : '—'}</td><td>${n.alive ? w.soldiersOf(n) : 0}</td><td class="word" style="font-size:11px">${n.lang.name || '—'}</td></tr>`).join('');
+    const n = w.nations[S.natSel]; if (!n) return; const live = w.liveNations().filter(o => o.id !== n.id);
+    const reigns = n.history.slice(-6).reverse().map(h => `<tr><td>${h.title} ${h.name}</td><td>${Civ.GOV_NAME[h.gov]}</td><td>Y${Math.floor(h.from)}–${Math.floor(h.to)}</td><td>${h.ended}</td></tr>`).join('');
+    const wars = w.wars.filter(x => x.a === n.id || x.d === n.id).slice(-6).reverse().map(x => { const o = w.nations[x.a === n.id ? x.d : x.a]; return `<div class="small">${x.active ? '<span class="bad">⚔ ongoing</span>' : '🕊 ended Y' + Math.floor(x.end) + ' (' + x.how + (x.winner ? ', ' + (x.winner === n.id ? 'won' : 'lost') : '') + ')'}: ${x.a === n.id ? 'vs' : 'attacked by'} ${o.name} (${x.cause}) · ${x.loss[n.id]} soldiers lost</div>`; }).join('');
+    const rel = live.map(o => `<tr><td><span class="swatch" style="background:${o.color}"></span>${o.name}</td><td>${w.atWar(n, o) ? '<span class="bad">at war</span>' : w.truceUntil(n, o) > w.year ? 'truce' : w.contact(n, o) ? 'border' : 'distant'}</td><td>tension ${((n.tension[o.id] || 0) * 100).toFixed(0)}%</td><td>words in common ${(w.languageSimilarity(n.id, o.id) * 100).toFixed(0)}%</td></tr>`).join('');
+    $('natDetail').innerHTML = `<div class="sec"><span class="swatch" style="background:${n.color}"></span>${n.name} ${n.alive ? '' : '(fallen)'}</div><div class="small">${n.alive ? `${w.rulerLabel(n)} · ${Civ.GOV_NAME[n.gov]} · dynasty ${n.dynasty}${n.parent ? ' · broke away from ' + (w.nations[n.parent] || {}).name : ''}` : ''}</div>
+      <div class="kv" style="margin:6px 0"><span>approval</span>${bar(n.popularity, '#5dffa0')}<span>${pct(n.popularity)}</span><span>unrest</span>${bar(Math.min(1, n.unrest), '#ff6b6b')}<span>${pct(Math.min(1, n.unrest))}</span><span>repression</span>${bar(n.repression, '#b98cff')}<span>${pct(n.repression)}</span><span>taxes</span>${bar(n.tax / 0.4, '#ffb347')}<span>${pct(n.tax)}</span><span>war weariness</span>${bar(n.weary, '#ff9a6b')}<span>${pct(n.weary)}</span></div>
+      <div class="sec">Rulers</div><table class="t"><tbody>${reigns || '<tr><td class="hint">no reign has ended yet</td></tr>'}</tbody></table><div class="sec">Relations</div><table class="t"><tbody>${rel || '<tr><td class="hint">no neighbours</td></tr>'}</tbody></table><div class="sec">Wars</div>${wars || '<div class="hint">no wars yet</div>'}`;
+  }
+  function renderLang() {
+    const w = S.world, live = w.liveNations(), key = live.map(n => n.id).join(); if (S.dictKey !== key) { S.dictKey = key; const cur = $('dictNation').value; $('dictNation').innerHTML = '<option value="">All nations</option>' + live.map(n => `<option value="${n.id}">${n.name}</option>`).join(''); $('dictNation').value = cur; }
+    const nid = $('dictNation').value ? +$('dictNation').value : undefined, d = w.dictionary(nid), st = w.stats[w.stats.length - 1] || {}; $('langHead').textContent = `· ${pct(nid ? w.languageAgreement(nid) : st.agree || 0)} agree · ${w.langStats.invented} words invented`;
+    $('langNations').querySelector('tbody').innerHTML = live.map(n => `<tr class="clk" data-n="${n.id}"><td><span class="swatch" style="background:${n.color}"></span><b>${n.name}</b></td><td class="word" style="font-size:12px">${n.lang.name || '—'}</td><td class="word" style="font-size:12px">${n.lang.greet}</td><td>${pct(w.languageAgreement(n.id))}</td></tr>`).join('');
+    $('dict').innerHTML = d.map(x => `<tr><td>${CICON[x.concept]} ${x.concept}</td><td class="word">${x.text}</td><td>${x.word ? pct(x.share) : '—'}</td><td>${x.variants}</td><td>${x.word ? `<button data-w="${x.word.join(',')}" style="padding:1px 7px">▶</button>` : ''}</td></tr>`).join('');
+    const dots = []; w.talks.slice(-40).forEach((t, k, arr) => { for (const ph of t.w) { const v = Civ.phoneme(ph); dots.push({ p: v.p, f1: v.f1, f2: v.f2, age: (k + 1) / arr.length }); } }); Viz.drawVowelChart($('vowel'), dots);
+    $('convs').innerHTML = w.talks.slice(-14).reverse().map(t => `<div style="padding:2px 0;border-bottom:1px solid var(--line)">${t.an} → ${t.bn}: <span class="word" style="font-size:12px">${t.word}</span> <span class="hint">(${CICON[t.c]} ${t.c})</span> <span style="color:${t.ok ? '#5dffa0' : '#ff9a6b'}">${t.ok ? '✓' : '✗'}${t.hint ? ' ➜' : ''}</span> <button data-w="${t.w.join(',')}" style="padding:0 5px;font-size:10px">▶</button></div>`).join('') || '<div class="hint">No one has spoken yet.</div>';
+  }
+  function renderWars() {
+    const w = S.world, ws = w.wars.slice().sort((a, b) => (b.active - a.active) || b.start - a.start).slice(0, 10);
+    $('warList').innerHTML = ws.map(x => `<div style="padding:2px 0;border-bottom:1px solid var(--line)">${x.active ? '<span class="bad">⚔</span>' : '🕊'} <b>${w.nations[x.a].name}</b> vs <b>${w.nations[x.d].name}</b> <span class="hint">(${x.cause}, Y${Math.floor(x.start)}${x.active ? '' : '–' + Math.floor(x.end) + ', ' + x.how})</span><br><span class="hint">${x.battles} battles · ${x.loss[x.a] + x.loss[x.d]} soldiers dead · ${x.captured} settlements changed hands</span></div>`).join('') || '<div class="hint">No wars so far.</div>';
+  }
+
+  // ---------- tools: export, library, CSV, notable people
+  const download = (text, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; a.click(); };
+  function refreshIO() { const b = S.sel && S.sel.brain; $('io').value = !b ? 'Select a person on the map first.' : S.ioTab === 'json' ? G.makeBrainJson(b) : G.makeGameCode(b, { in: Civ.INPUT_NAMES, out: Civ.OUTPUT_NAMES }); }
+  let lib = []; try { lib = JSON.parse(localStorage.getItem('nn_lib_v3') || '[]'); } catch (e) { lib = []; }
+  const saveLib = () => { try { localStorage.setItem('nn_lib_v3', JSON.stringify(lib)); } catch (e) { alert('Library full: delete some brains.'); } };
+  function renderLib() { $('lib').innerHTML = lib.map((b, i) => `<div class="lib-row"><b title="${b.note}">${b.name}</b><button data-a="seed" data-i="${i}">New world</button><button data-a="dl" data-i="${i}">⬇</button><button data-a="del" data-i="${i}">✕</button></div>`).join('') || '<div class="hint">Nothing saved yet. Select a person, then Save.</div>'; }
+  function selectPerson(p, focus) { S.sel = p; UIMap.sel = p; Win.open('person'); if (focus) UIMap.focus(p.x + 0.5, p.y + 0.5, 14); renderPerson(); }
+  function renderNotables() {
+    const w = S.world, ps = w.people, top = (f, n = 3) => ps.slice().sort((a, b) => f(b) - f(a)).slice(0, n), chip = p => `<a href="#" data-pid="${p.id}" style="color:#8fb4ff">${p.name}</a> <span class="hint">${(w.nations[p.nation] || {}).name || ''}</span>`;
+    const rulers = w.liveNations().filter(n => n.ruler).map(n => `<div>${w.rulerLabel(n)} <span class="hint">of ${n.name}</span> · <a href="#" data-pid="${n.ruler.id}" style="color:#8fb4ff">inspect</a></div>`).join('');
+    $('notables').innerHTML = `<div class="hint">Rulers</div>${rulers}<div class="hint" style="margin-top:6px">Oldest</div>${top(p => p.ageT).map(p => `<div>${chip(p)} · ${(p.ageT / Civ.YEAR).toFixed(0)}y</div>`).join('')}<div class="hint" style="margin-top:6px">Most children</div>${top(p => p.kids).map(p => `<div>${chip(p)} · ${p.kids}</div>`).join('')}<div class="hint" style="margin-top:6px">Richest</div>${top(p => p.coin).map(p => `<div>${chip(p)} · ${p.coin.toFixed(0)}c</div>`).join('')}<div class="hint" style="margin-top:6px">Most wanted (crimes)</div>${top(p => p.crimes).filter(p => p.crimes).map(p => `<div>${chip(p)} · ${p.crimes}</div>`).join('') || '<div class="hint">none</div>'}`;
+  }
+
+  function renderPanels(force) {
+    renderTime(); renderLoc(); renderChronicle(); renderLegend(); const w = S.world, open = id => force || Win.isOpen(id);
+    if (open('person')) renderPerson(); if (open('lang')) renderLang(); if (open('econ')) renderEcon(); if (open('infra')) renderInfra(); if (open('soc')) { renderSoc(); renderWars(); } if (open('news')) renderLog();
+    if (open('charts')) renderCommon(); if (open('nations')) renderNations(); if (open('tools')) { renderNotables(); renderLib(); } else renderLog();
     if (!w.people.length) { $('banner').style.display = 'flex'; $('bannerText').textContent = `Humanity went extinct in year ${Math.floor(w.year)} (${Civ.ERAS[w.era].name})`; }
   }
 
   // ---------- loop
   function stepWorld(budgetMs) {
-    const w = S.world, t0 = performance.now(), sp = speedNow(); S.acc += sp; let n = Math.floor(S.acc); S.acc -= n;
+    const w = S.world, t0 = performance.now(), sp = speedNow(); S.acc += sp; const n = Math.floor(S.acc); S.acc -= n;
     for (let i = 0; i < n && w.people.length; i++) { w.step(); if (performance.now() - t0 > budgetMs) { S.acc = 0; break; } }
   }
   function frame(t) {
     const dt = Math.min(100, t - S.lastFrame); S.lastFrame = t; const w = S.world;
-    if (!S.paused && w.people.length) stepWorld(16);
-    render(t, dt); flushToasts(t); listenTick(t);
-    if (S.frame++ % 6 === 0) { renderPanels(); const now = performance.now(); if (now - S.rateT > 1000) { const r = (w.year - S.rateY) / ((now - S.rateT) / 1000); S.rateY = w.year; S.rateT = now; $('rate').textContent = S.paused ? 'paused' : `${r.toFixed(2)} years / second · ${dayRate().toFixed(1)} days/s`; } }
+    UIMap.step(dt / 1000); if (!S.paused && w.people.length) stepWorld(16);
+    UIMap.sel = S.sel; UIMap.render(t, dt, speedNow()); flushToasts(t); listenTick(t);
+    if (S.frame++ % 6 === 0) { renderPanels(); const now = performance.now(); if (now - S.rateT > 1000) { const r = (w.year - S.rateY) / ((now - S.rateT) / 1000); S.rateY = w.year; S.rateT = now; $('rate').textContent = S.paused ? 'paused' : `${r.toFixed(2)} yr/s · ${dayRate().toFixed(1)} days/s`; } }
     requestAnimationFrame(frame);
   }
 
   // ---------- input
-  function pos(e) { const r = $('map').getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * Civ.W - 0.5, y: (e.clientY - r.top) / r.height * Civ.H - 0.5 }; }
-  $('map').addEventListener('click', e => {
-    const p = pos(e), w = S.world;
-    if (S.tool === 'bloom') { w.bloom(p.x, p.y, 7); w.log('A blessing makes the land bloom', 'first'); }
-    else if (S.tool === 'plague') w.plague(p.x, p.y, 'A plague is unleashed');
-    else if (S.tool === 'meteor') { w.meteor(p.x, p.y, 5); w.log('A meteor strikes the land', 'bad'); }
-    else { let b = null, bd = 3; for (const q of w.people) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; b = q; } } S.sel = b; if (b) setTab('person'); }
-  });
-  document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { S.tool = b.dataset.tool; document.querySelectorAll('[data-tool]').forEach(x => x.classList.toggle('on', x === b)); });
-  function setTab(t) { S.tab = t; document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.p === t)); document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + t)); renderPanels(); }
-  document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => setTab(b.dataset.p));
-  document.addEventListener('click', e => { const b = e.target.closest('button[data-w]'); if (b) playWord(b.dataset.w.split(',').map(Number)); });
-  $('play').onclick = () => { S.paused = !S.paused; $('play').textContent = S.paused ? 'Resume' : 'Pause'; };
-  const spd = () => { S.speedIdx = +$('speed').value; $('speedV').textContent = SPEEDS[S.speedIdx] + ' ticks/frame'; }; $('speed').oninput = spd; spd();
-  $('seed').oninput = () => { $('seedV').textContent = $('seed').value; }; $('seedV').textContent = $('seed').value;
-  $('newWorld').onclick = $('again').onclick = () => newWorld(+$('seed').value);
+  UIMap.onClick = (x, y) => {
+    const w = S.world, s = UIMap.cam.s, tx = Math.floor(x), ty = Math.floor(y);
+    if (S.tool === 'bloom') { w.bloom(tx, ty, 7); w.log('A blessing makes the land bloom', 'first'); return; }
+    if (S.tool === 'food') { w.bloom(tx, ty, 2); w.log('Food is scattered over the land', 'first'); return; }
+    if (S.tool === 'plague') { w.plague(tx, ty, 'A plague is unleashed'); return; }
+    if (S.tool === 'meteor') { w.meteor(tx, ty, 5); w.log('A meteor strikes the land', 'bad'); return; }
+    let best = null, bd = Math.max(1.0, 9 / s); for (const q of w.people) { const d = Math.hypot(q.x + 0.5 - x, q.y + 0.5 - y); if (d < bd) { bd = d; best = q; } }
+    if (best) { selectPerson(best, false); S.pin = { x: tx, y: ty }; }
+    else { S.pin = S.pin && S.pin.x === tx && S.pin.y === ty ? null : { x: tx, y: ty }; }
+    const nid = w.owner[ty * Civ.W + tx]; if (nid) S.natSel = nid; renderPanels();
+  };
+  const spd = () => { S.speedIdx = +$('speed').value; $('speedV').textContent = SPEEDS[S.speedIdx] + ' ticks/frame'; };
+  function setSpeed(d) { $('speed').value = Math.max(0, Math.min(SPEEDS.length - 1, +$('speed').value + d)); spd(); }
+  function togglePause() { S.paused = !S.paused; $('play').textContent = S.paused ? 'Resume' : 'Pause'; }
+  $('speed').oninput = spd; spd(); $('spSlow').onclick = () => setSpeed(-1); $('spFast').onclick = () => setSpeed(1); $('play').onclick = togglePause;
   $('plusDay').onclick = () => { const w = S.world, t0 = w.tick; while (w.tick < t0 + TPD && w.people.length) w.step(); };
   $('plusYear').onclick = () => { const w = S.world, t0 = w.tick; while (w.tick < t0 + Civ.YEAR && w.people.length) w.step(); };
-  $('drought').onclick = () => { S.world.drought = 150; S.world.log('The gods send a drought', 'bad'); };
-  $('migrants').onclick = () => { S.world.migrants(10); S.world.log('Ten migrants arrive', 'pop'); };
-  $('layer').onchange = () => { S.layer = $('layer').value; };
+  $('fitBtn').onclick = () => UIMap.fit(); const toggleHud = () => document.body.classList.toggle('nohud'); $('hudBtn').onclick = toggleHud;
+  $('layer').innerHTML = UIMap.layers.map(l => `<option value="${l[0]}">${l[1]}</option>`).join(''); $('layer').onchange = () => setLayer($('layer').value);
+  $('scenario').innerHTML = Object.entries(SCENARIOS).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('');
+  $('scenario').onchange = () => { S.scenario = $('scenario').value; const sc = SCENARIOS[S.scenario]; $('nats').value = sc.nations; $('natsV').textContent = sc.nations; $('scenarioDesc').textContent = sc.desc; };
+  $('nats').oninput = () => { $('natsV').textContent = $('nats').value; }; $('seed').oninput = () => { $('seedV').textContent = $('seed').value; }; $('scenario').onchange(); $('seed').oninput();
+  $('newWorld').onclick = $('again').onclick = () => newWorld();
+  document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { S.tool = b.dataset.tool; document.querySelectorAll('[data-tool]').forEach(x => x.classList.toggle('on', x === b)); UIMap.canvas.style.cursor = S.tool === 'inspect' ? '' : 'crosshair'; });
+  $('drought').onclick = () => { S.world.drought = 150; S.world.log('The gods send a drought', 'bad'); }; $('migrants').onclick = () => { S.world.migrants(10); S.world.log('Ten migrants arrive', 'pop'); };
+  $('nightOn').onchange = () => { S.night = $('nightOn').checked; }; $('bubbles').onchange = () => { S.bubbles = $('bubbles').checked; };
   $('hearOn').onchange = () => { if ($('hearOn').checked) ensureSynth(); else if (S.synth) S.synth.silence(); };
-  window.addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return; if (e.key === ' ') { e.preventDefault(); $('play').click(); } });
+  document.addEventListener('click', e => { const b = e.target.closest('button[data-w]'); if (b) playWord(b.dataset.w.split(',').map(Number)); const a = e.target.closest('a[data-pid]'); if (a) { e.preventDefault(); const p = S.world.byId.get(+a.dataset.pid); if (p) selectPerson(p, true); } });
+  $('natTable').addEventListener('click', e => { const tr = e.target.closest('tr[data-n]'); if (tr) selectNation(+tr.dataset.n, true); });
+  $('langNations').addEventListener('click', e => { const tr = e.target.closest('tr[data-n]'); if (tr) { $('dictNation').value = tr.dataset.n; renderLang(); } }); $('dictNation').onchange = renderLang;
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b)); S.ioTab = b.dataset.t; refreshIO(); });
+  $('copy').onclick = () => { $('io').select(); document.execCommand('copy'); };
+  $('download').onclick = () => download($('io').value, S.ioTab === 'code' ? 'npc-brain.js' : 'npc-brain.json');
+  $('load').onclick = () => { try { const j = JSON.parse($('io').value); if (!j.weights || j.nIn !== Civ.N_IN || j.nOut !== Civ.N_OUT) throw 0; newWorld({ brainJson: j }); } catch (e) { alert('Paste Brain JSON exported from this version (' + Civ.N_IN + ' inputs, ' + Civ.N_OUT + ' outputs).'); } };
+  $('libSave').onclick = () => { const p = S.sel; if (!p) { alert('Select a person on the map first.'); return; } lib.push({ name: $('libName').value.trim() || `${p.name} (gen ${p.gen})`, note: `${p.name}, generation ${p.gen}, ${(w => (w.nations[p.nation] || {}).name)(S.world)}`, brain: p.brain.toJSON() }); $('libName').value = ''; saveLib(); renderLib(); };
+  $('lib').addEventListener('click', e => { const bt = e.target.closest('button'); if (!bt) return; const i = +bt.dataset.i, b = lib[i]; if (bt.dataset.a === 'del') { lib.splice(i, 1); saveLib(); renderLib(); } else if (bt.dataset.a === 'seed') newWorld({ brainJson: b.brain }); else if (bt.dataset.a === 'dl') download(JSON.stringify(b.brain), b.name.replace(/\W+/g, '_') + '.json'); });
+  $('csv').onclick = () => { const h = S.world.stats; if (!h.length) return; const keys = ['year', 'pop', 'houses', 'farms', 'K', 'era', 'nations', 'wars', 'dicts', 'str', 'int', 'hard', 'fert', 'gen', 'age', 'joy', 'stress', 'anger', 'sick', 'crimes', 'arrests', 'coin', 'gini', 'treasury', 'gdp', 'agree', 'vocab', 'infra', 'inventions', 'roads']; download(keys.join(',') + '\n' + h.map(r => keys.map(k => typeof r[k] === 'number' ? +r[k].toFixed(4) : (r[k] ?? '')).join(',')).join('\n'), 'living-world-history.csv'); };
+  window.addEventListener('keydown', e => {
+    const t = (e.target || {}).tagName; if (t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA') return; const k = e.key;
+    if (k >= '1' && k <= '7') setLayer(UIMap.layers[+k - 1][0]); else if (k === ' ') { e.preventDefault(); togglePause(); } else if (k === '.' || k === '>') setSpeed(1); else if (k === ',' || k === '<') setSpeed(-1);
+    else if (k === 'f' || k === 'F') UIMap.fit(); else if (k === 'h' || k === 'H') toggleHud(); else if (k === 'Escape') { S.pin = null; S.sel = null; UIMap.sel = null; }
+  });
 
-  newWorld(+$('seed').value); requestAnimationFrame(frame);
-  G.__world = { S, newWorld, renderPanels, setTab, playWord };
+  // ---------- windows
+  document.querySelectorAll('#sources section').forEach(sec => Win.make(sec.dataset.win, sec.dataset.title, sec, { x: +sec.dataset.x, y: +sec.dataset.y, w: +sec.dataset.w, h: +sec.dataset.h }));
+  document.querySelectorAll('#winBtns button').forEach(b => b.onclick = () => Win.toggle(b.dataset.win)); Win.onOpen = id => { renderPanels(true); if (id === 'tools') refreshIO(); };
+  UIMap.init($('map'), S); newWorld(); requestAnimationFrame(frame);
+  G.__world = { S, newWorld, renderPanels, playWord, UIMap, Win, SCENARIOS, selectPerson };
 })(window);

@@ -47,7 +47,7 @@
     diplomacyYear() {
       this.assignSoldiers(); this.computeBorders(); const live = this.liveNations(), land = Math.max(1, live.reduce((s, n) => s + n.tiles, 0));
       for (const a of live) {
-        if (!this.warsOf(a).length) a.weary *= 0.6; const rA = a.ruler; const hawk = rA ? 0.4 * rA.pers.aggr + 0.3 * rA.pers.greed + 0.2 * (1 - rA.pers.honest) : 0.2;
+        if (!this.warsOf(a).length) a.weary *= 0.6; const rA = a.ruler; const hawk = (rA ? 0.4 * rA.pers.aggr + 0.3 * rA.pers.greed + 0.2 * (1 - rA.pers.honest) : 0.2) + (this.opts.hawk || 0);
         for (const b of live) { if (a === b) continue; const c = this.contact(a, b), pa = this.armyPower(a), pb = this.armyPower(b), ratio = pa / (pb + 1); let t = a.tension[b.id] || 0;
           t = t * 0.85 + (c > 8 ? 0.1 : c > 0 ? 0.05 : 0) + 0.18 * hawk + (ratio > 1.3 ? 0.06 : 0) + (a.opinion < 0.4 ? 0.06 : 0) - (this.truceUntil(a, b) > this.year ? 0.3 : 0) + 0.2 * Math.max(0, b.tiles / land - 0.3) * 3 - 0.2 * Math.max(0, a.tiles / land - 0.35) * 3;   // neighbours turn on a rising hegemon; an overstretched one loses its appetite
           t = clamp(t, 0, 1.5); a.tension[b.id] = t;
@@ -67,6 +67,7 @@
       const pa = this.armyPower(A), pd = this.armyPower(D) * 1.3 * (ERAS[this.era].tier >= 4 ? 1.1 : 1), ratio = pa / (pa + pd + 1e-9), attackerWins = ratio + (this.R() - 0.5) * 0.35 > 0.5;
       const win = attackerWins ? A : D, lose = attackerWins ? D : A, sw = attackerWins ? sa : sd, sl = attackerWins ? sd : sa, k = 0.04 + 0.05 * this.R();
       const cw = Math.max(sw > 0 ? 1 : 0, Math.round(sw * k * 0.7)), cl = Math.max(sl > 0 ? 1 : 0, Math.round(sl * k * 1.5)); this.casualties(win, cw, lose); this.casualties(lose, cl, win);
+      { const fp = this.frontPoint(win, lose).front || { x: (A.capital.x + D.capital.x) / 2, y: (A.capital.y + D.capital.y) / 2 }; (this.marks = this.marks || []).push({ x: fp.x, y: fp.y, t: this.tick, win: win.id }); if (this.marks.length > 24) this.marks.shift(); }
       war.loss[win.id] += cw; war.loss[lose.id] += cl; win.weary = clamp(win.weary + 0.03 + cw / Math.max(10, sw) * 0.5, 0, 1); lose.weary = clamp(lose.weary + 0.06 + cl / Math.max(10, sl) * 0.6, 0, 1);
       if (attackerWins ? this.R() < 0.55 : this.R() < 0.15) { this.conquer(war, win, lose); if (!war.active) return; }
       const weary = Math.max(A.weary, D.weary), long = this.year - war.start;
@@ -77,11 +78,15 @@
       for (let i = 0; i < n && pool.length; i++) { const j = (this.R() * pool.length) | 0, p = pool.splice(j, 1)[0]; p.health = 0; this.hit(p, 'war', `fell in battle against ${enemy.name}`); }
       this.tally('warDead', n); this.totals.warDead = (this.totals.warDead || 0) + n;
     },
+    // the place where two nations meet: the loser's building nearest to any building of the victor
+    frontPoint(win, lose) {
+      const theirs = this.buildings.filter(b => b.type && b.nation === lose.id && b.type !== 'fire'), mine = this.buildings.filter(b => b.type && b.nation === win.id && b.type !== 'fire').concat([{ x: win.capital.x, y: win.capital.y }]); let front = null, fd = 1e9;
+      for (const b of theirs) for (const m of mine) { const d = Math.hypot(b.x - m.x, b.y - m.y); if (d < fd) { fd = d; front = b; } } return { front, theirs };
+    },
     // the victor takes the loser's settlements nearest the front, and the people living there
     conquer(war, win, lose) {
-      const theirs = this.buildings.filter(b => b.type && b.nation === lose.id && b.type !== 'fire'), mine = this.buildings.filter(b => b.type && b.nation === win.id && b.type !== 'fire').concat([{ x: win.capital.x, y: win.capital.y }]);
-      if (!theirs.length) { this.annex(war, win, lose); return; } let front = null, fd = 1e9;
-      for (const b of theirs) for (const m of mine) { const d = Math.hypot(b.x - m.x, b.y - m.y); if (d < fd) { fd = d; front = b; } }
+      const { front, theirs } = this.frontPoint(win, lose);
+      if (!theirs.length) { this.annex(war, win, lose); return; }
       const r = 2 + (ERAS[this.era].tier >> 2); let n = 0; const taken = new Set(); for (const b of theirs) if (Math.hypot(b.x - front.x, b.y - front.y) <= r) { b.nation = win.id; taken.add(b.id); n++; }
       for (const p of this.people) if (p.alive && p.nation === lose.id && !p.office && (taken.has(p.home) || Math.hypot(p.x - front.x, p.y - front.y) <= r + 1.5)) { p.nation = win.id; p.soldier = false; this.story(p, `came under the rule of ${win.name}`); }
       war.captured += n; win.y.won++; lose.y.lost++; this.tally('captured', n); this.updateTerritory();

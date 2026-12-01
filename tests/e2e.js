@@ -3,53 +3,99 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
 const root = path.join(__dirname, '..');
 let passed = 0, failed = 0;
 async function t(name, fn) { try { await fn(); passed++; console.log('  ok   ' + name); } catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + String(e.message).split('\n')[0] + (e.actual !== undefined ? ` (actual ${JSON.stringify(e.actual)}, expected ${JSON.stringify(e.expected)})` : '')); } }
-const slide = (p, id, v) => p.evaluate(([id, v]) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input')); }, [id, v]);
 
 (async () => {
-  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
-  const errs = [];
-  const open = async (url, size = { width: 1500, height: 1000 }) => { const p = await browser.newPage({ viewport: size }); p.on('pageerror', e => errs.push(url.split('/').slice(-2).join('/') + ': ' + e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text())); await p.goto(url); return p; };
+  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), errs = [];
+  const page = await browser.newPage({ viewport: { width: 1365, height: 768 } });
+  page.on('pageerror', e => errs.push(e.message)); page.on('console', m => m.type() === 'error' && errs.push(m.text()));
+  await page.goto('file://' + path.join(root, 'index.html')); await page.waitForTimeout(600);
+  const ev = (fn, arg) => page.evaluate(fn, arg), world = () => ev(() => { const w = __world.S.world; return { nations: w.liveNations().length, tick: w.tick, people: w.people.length }; });
 
+  const closeWin = id => ev(i => { const e = document.querySelector('#win-' + i + ' [data-a=close]'); e && e.click(); }, id);
   console.log('Living World');
-  const wp = await open('file://' + path.join(root, 'index.html'), { width: 1650, height: 1050 });
-  await t('page loads with ribbon, clock and day counter', async () => { assert.equal(await wp.textContent('#rDay'), '1'); assert.match(await wp.textContent('#rClock'), /^\d\d:\d\d$/); assert.match(await wp.textContent('#rEra'), /Stone Age/); });
-  await t('+1 day advances the calendar', async () => { const d0 = await wp.evaluate(() => __world.S.world.dayNo); await wp.click('#plusDay'); assert.equal(await wp.evaluate(() => __world.S.world.dayNo), d0 + 1); });
-  await t('daily news: a toast appears and the news log fills', async () => {
-    await wp.evaluate(() => { const s = document.getElementById('speed'); s.value = 3; s.dispatchEvent(new Event('input')); });
-    await wp.waitForSelector('.toast', { timeout: 15000 }); assert.ok((await wp.textContent('.toast')).includes('Day'));
-    await wp.click('#tabs button[data-p=log]'); await wp.waitForTimeout(400); assert.ok((await wp.$$('#days .day')).length >= 1);
+  await t('the map fills the window and the floating panels are there', async () => {
+    const r = await ev(() => { const c = document.getElementById('map').getBoundingClientRect(); return { w: c.width, h: c.height }; }); assert.equal(r.w, 1365); assert.equal(r.h, 768);
+    for (const id of ['timePanel', 'locPanel', 'chronicle', 'legend', 'topbar']) assert.ok(await page.isVisible('#' + id), id); assert.match(await page.textContent('#tpYear'), /^Year \d+/); assert.match(await page.textContent('#tpEra'), /Stone Age/);
   });
-  await t('every tab renders', async () => {
-    for (const tab of ['lang', 'econ', 'infra', 'soc', 'log', 'person']) { await wp.click('#tabs button[data-p=' + tab + ']'); await wp.waitForTimeout(250); assert.ok(await wp.isVisible('#p-' + tab)); }
-    await wp.click('#tabs button[data-p=lang]'); await wp.waitForTimeout(300); assert.equal((await wp.$$('#dict tr')).length, 8);
-    await wp.click('#tabs button[data-p=infra]'); await wp.waitForTimeout(300); assert.match(await wp.textContent('#infraHead'), /Infrastructure is at/);
+  await t('a balanced world starts with four nations, each with a king or queen', async () => {
+    assert.equal((await world()).nations, 4); const rulers = await ev(() => __world.S.world.liveNations().map(n => __world.S.world.rulerLabel(n))); assert.ok(rulers.every(r => /^(King|Queen) /.test(r)), rulers.join()); assert.ok((await page.textContent('#tpNations')) === '4');
   });
-  await t('inventions show in the list and the age changes as knowledge grows', async () => {
-    await wp.evaluate(() => { const w = __world.S.world; w.K = 450; for (let i = 0; i < 16; i++) w.step(); });
-    await wp.click('#tabs button[data-p=infra]'); await wp.waitForTimeout(400); assert.ok((await wp.textContent('#inv')).includes('Bronze working')); assert.match(await wp.textContent('#eraName'), /Bronze/);
+  await t('camera: wheel zooms, dragging pans, WASD pans, F refits', async () => {
+    const s0 = await ev(() => __world.UIMap.cam.s); await page.mouse.move(680, 380); await page.mouse.wheel(0, -500); await page.waitForTimeout(150); const s1 = await ev(() => __world.UIMap.cam.s); assert.ok(s1 > s0 * 1.5, `zoom in ${s0} -> ${s1}`);
+    const c0 = await ev(() => ({ ...__world.UIMap.cam })); await page.mouse.move(600, 400); await page.mouse.down(); await page.mouse.move(520, 340, { steps: 6 }); await page.mouse.up(); const c1 = await ev(() => ({ ...__world.UIMap.cam })); assert.ok(c1.x > c0.x + 0.5 && c1.y > c0.y + 0.3, 'drag pans the view');
+    await page.keyboard.down('d'); await page.waitForTimeout(250); await page.keyboard.up('d'); const c2 = await ev(() => ({ ...__world.UIMap.cam })); assert.ok(c2.x > c1.x, 'D pans right');
+    await page.keyboard.press('f'); const c3 = await ev(() => ({ ...__world.UIMap.cam })); assert.ok(Math.abs(c3.s - s0) < 0.01, 'F fits the world again');
   });
-  await t('speaking: dictionary, bubbles and audio do not crash', async () => {
-    await wp.evaluate(() => { const w = __world.S.world; for (let i = 0; i < 400; i++) w.step(); });
-    await wp.check('#hearOn'); await wp.click('#tabs button[data-p=lang]'); await wp.waitForTimeout(500); await wp.evaluate(() => __world.playWord([2, 5, 9])); await wp.uncheck('#hearOn');
+  await t('map layers by hotkey and menu: political shows every nation in the legend', async () => {
+    await page.keyboard.press('2'); assert.equal(await ev(() => __world.UIMap.layer), 'political'); await page.waitForTimeout(250); const legend = await page.textContent('#legendKey'); const names = await ev(() => __world.S.world.liveNations().map(n => n.name)); for (const n of names) assert.ok(legend.includes(n), n);
+    await page.keyboard.press('3'); assert.equal(await ev(() => __world.UIMap.layer), 'language'); await page.keyboard.press('4'); assert.equal(await ev(() => __world.UIMap.layer), 'government'); await page.waitForTimeout(250); assert.ok((await page.textContent('#legendKey')).includes('Monarchy'));
+    await page.selectOption('#layer', 'density'); assert.equal(await ev(() => __world.UIMap.layer), 'density'); await page.keyboard.press('1'); assert.equal(await ev(() => __world.UIMap.layer), 'terrain');
   });
-  await t('god powers: a plague creates a tracked outbreak', async () => {
-    const n0 = await wp.evaluate(() => __world.S.world.outbreaks.length); await wp.click('[data-tool=plague]'); const box = await wp.locator('#map').boundingBox();
-    const s = await wp.evaluate(() => { const p = __world.S.world.people[0]; return p ? { x: p.x, y: p.y } : null; });
-    if (s) await wp.mouse.click(box.x + (s.x + 0.5) / 80 * box.width, box.y + (s.y + 0.5) / 52 * box.height);
-    assert.ok((await wp.evaluate(() => __world.S.world.outbreaks.length)) > n0 || !s); await wp.click('[data-tool=inspect]');
+  await t('hovering the map shows the location panel; clicking pins it; Escape unpins', async () => {
+    await page.mouse.move(600, 360); await page.waitForTimeout(250); assert.match(await page.textContent('#locTitle'), /^Location \(\d+, \d+\)/); assert.ok((await page.textContent('#locBody')).includes('GEOGRAPHY'));
+    await page.mouse.click(600, 360); await page.waitForTimeout(250); assert.match(await page.textContent('#locTitle'), /📌/); await page.keyboard.press('Escape'); await page.waitForTimeout(250); assert.ok(!(await page.textContent('#locTitle')).includes('📌'));
   });
-  await t('selecting a person shows personality, decision, relationships and words', async () => {
-    await wp.evaluate(() => { const S = __world.S; S.sel = S.world.people[0] || null; }); await wp.click('#tabs button[data-p=person]'); await wp.waitForTimeout(400);
-    assert.ok((await wp.textContent('#pPers')).includes('bravery')); assert.ok((await wp.textContent('#pLex')).includes('greet'));
+  await t('clicking inside a nation shows its government, ruler, military and language', async () => {
+    const pos = await ev(() => { const w = __world.S.world, n = w.liveNations()[0], m = __world.UIMap, p = m.toScreen(n.capital.x + 0.5, n.capital.y + 0.5); return { x: p.x, y: p.y }; });
+    await page.mouse.click(pos.x + 6, pos.y + 6); await page.waitForTimeout(300); const txt = await page.textContent('#locBody'); for (const k of ['NATION', 'Government', 'Ruler', 'MILITARY', 'Soldiers', 'LANGUAGE', 'Language']) assert.ok(txt.includes(k), k); await page.keyboard.press('Escape');
   });
-  await t('night falls: light is 0 at midnight and full at noon', async () => { const r = await wp.evaluate(() => { const w = __world.S.world; return { night: w.lightAt(0), day: w.lightAt(12) }; }); assert.equal(r.night, 0); assert.ok(r.day > 0.9); });
-  await t('new world resets time and history', async () => {
-    await wp.click('#play'); await wp.click('#newWorld');                                  // pause first so the animation loop cannot advance a tick before we look
-    assert.equal(await wp.evaluate(() => __world.S.world.tick), 0); assert.equal(await wp.evaluate(() => __world.S.world.stats.length), 1); await wp.click('#play');
+  await t('time controls: pause, speed buttons, +1 day', async () => {
+    await page.click('#play'); assert.equal(await page.textContent('#play'), 'Resume'); const tk = (await world()).tick; await page.waitForTimeout(300); assert.equal((await world()).tick, tk, 'paused'); await page.click('#plusDay'); assert.equal((await world()).tick, tk + 8); await page.click('#play');
+    const s0 = await ev(() => __world.S.speedIdx); await page.click('#spFast'); assert.equal(await ev(() => __world.S.speedIdx), s0 + 1); await page.click('#spSlow'); assert.equal(await ev(() => __world.S.speedIdx), s0);
   });
-  await wp.screenshot({ path: path.join(root, 'docs', 'world.png') }).catch(() => {});
-
+  await t('daily news toasts appear and the chronicle lists events', async () => {
+    await ev(() => { const s = document.getElementById('speed'); s.value = 3; s.dispatchEvent(new Event('input')); }); await page.waitForSelector('.toast', { timeout: 15000 }); assert.ok((await page.textContent('.toast')).includes('Day')); assert.ok((await page.$$('#chronList .ch-e')).length >= 1);
+  });
+  await t('windows open from the top bar, can be dragged, collapsed and closed', async () => {
+    await page.click('[data-win=nations]'); assert.ok(await page.isVisible('#win-nations')); assert.equal((await page.$$('#natTable tbody tr')).length, 4); const b0 = await page.locator('#win-nations').boundingBox();
+    await page.mouse.move(b0.x + 80, b0.y + 12); await page.mouse.down(); await page.mouse.move(b0.x + 200, b0.y + 90, { steps: 5 }); await page.mouse.up(); const b1 = await page.locator('#win-nations').boundingBox(); assert.ok(b1.x > b0.x + 80 && b1.y > b0.y + 40, 'dragged');
+    await page.dblclick('#win-nations .wh'); const h = await page.locator('#win-nations').boundingBox(); assert.ok(h.height < 60, 'collapsed'); await page.dblclick('#win-nations .wh'); await closeWin('nations'); assert.ok(!(await page.isVisible('#win-nations')));
+  });
+  await t('the nations window compares countries and shows rulers, relations and wars', async () => {
+    await page.click('[data-win=nations]'); await page.click('#natTable tbody tr:nth-child(2)'); await page.waitForTimeout(250); const d = await page.textContent('#natDetail'); for (const k of ['Rulers', 'Relations', 'Wars', 'approval']) assert.ok(d.includes(k), k); await closeWin('nations');
+  });
+  await t('languages: each nation has its own language, a dictionary of 8 meanings and a vowel chart', async () => {
+    await ev(() => { const w = __world.S.world; for (let i = 0; i < 120 * 12; i++) w.step(); }); await page.click('[data-win=lang]'); await page.waitForTimeout(400); assert.equal((await page.$$('#langNations tbody tr')).length, 4); assert.equal((await page.$$('#dict tr')).length, 8);
+    const names = await page.$$eval('#langNations tbody tr', rows => rows.map(r => r.children[1].textContent)); assert.ok(new Set(names).size >= 3, 'different languages: ' + names.join()); await page.evaluate(() => __world.playWord([2, 5, 9])); await closeWin('lang');
+  });
+  await t('every other window renders (economy, progress, society with wars, news, charts)', async () => {
+    for (const id of ['econ', 'infra', 'soc', 'news', 'charts']) { await page.click('[data-win=' + id + ']'); await page.waitForTimeout(300); assert.ok(await page.isVisible('#win-' + id), id); }
+    assert.match(await page.textContent('#infraHead'), /Infrastructure is at/); assert.ok((await page.textContent('#warList')).length > 5); assert.ok((await page.$$('#win-charts canvas')).length >= 10);
+    for (const id of ['econ', 'infra', 'soc', 'news', 'charts']) await closeWin(id);
+  });
+  await t('inventions raise the age and appear in the progress window', async () => {
+    await ev(() => { const w = __world.S.world; w.K = 450; for (let i = 0; i < 16; i++) w.step(); }); await page.click('[data-win=infra]'); await page.waitForTimeout(300); assert.ok((await page.textContent('#inv')).includes('Bronze working')); assert.match(await page.textContent('#tpEra'), /Bronze/); await closeWin('infra');
+  });
+  await t('selecting a person opens their window: personality, decision with risks, relationships, words, live brain', async () => {
+    await ev(() => { const w = __world.S.world; __world.selectPerson(w.people.find(p => p.ageT > 20 * 120) || w.people[0], true); }); await page.waitForTimeout(400); assert.ok(await page.isVisible('#win-person')); assert.ok((await page.textContent('#pPers')).includes('bravery')); assert.ok((await page.textContent('#pLex')).includes('greet'));
+    assert.ok((await page.textContent('#pDec')).length > 10); const c = await page.locator('#net').boundingBox(); assert.ok(c.height > 100);
+  });
+  await t('tools: export the brain, save it to the library, found a new world with it, CSV, notable people', async () => {
+    await page.click('[data-win=tools]'); await page.waitForTimeout(300); const json = await page.inputValue('#io'); assert.equal(JSON.parse(json).nIn, 81); await page.click('.tabs button[data-t=code]'); assert.ok((await page.inputValue('#io')).includes('class NPCBrain')); await page.click('.tabs button[data-t=json]');
+    await page.fill('#libName', 'my first brain'); await page.click('#libSave'); assert.ok((await page.textContent('#lib')).includes('my first brain')); assert.ok((await page.textContent('#notables')).includes('Rulers'));
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#csv')]); assert.ok(dl.suggestedFilename().endsWith('.csv'));
+    await page.click('#lib button[data-a=seed]'); await page.waitForTimeout(300); const w2 = await world(); assert.ok(w2.tick < 20, 'a fresh world was founded'); await page.click('#lib button[data-a=del]'); assert.ok(!(await page.textContent('#lib')).includes('my first brain')); await closeWin('tools');
+  });
+  await t('god powers: a plague on the map creates a tracked outbreak; drought and migrants work', async () => {
+    await page.click('[data-win=world]'); const n0 = await ev(() => __world.S.world.outbreaks.length); await page.click('[data-tool=plague]'); const pos = await ev(() => { const p = __world.S.world.people[0], s = __world.UIMap.toScreen(p.x + 0.5, p.y + 0.5); return { x: s.x, y: s.y }; });
+    await closeWin('world'); await page.mouse.click(pos.x, pos.y); assert.ok((await ev(() => __world.S.world.outbreaks.length)) > n0); await page.click('[data-win=world]'); await page.click('[data-tool=inspect]'); await page.click('#drought'); assert.ok((await ev(() => __world.S.world.drought)) > 0);
+    const p0 = (await world()).people; await page.click('#migrants'); assert.ok((await world()).people >= p0); await closeWin('world');
+  });
+  await t('scenarios: a lonely tribe is one nation; a crowded continent has six', async () => {
+    await page.click('[data-win=world]'); await page.selectOption('#scenario', 'lonely'); assert.equal(await page.inputValue('#nats'), '1'); await page.click('#newWorld'); await page.waitForTimeout(300); assert.equal((await world()).nations, 1); assert.match(await page.textContent('#tpMode'), /lonely/i);
+    await page.selectOption('#scenario', 'crowded'); await page.click('#newWorld'); await page.waitForTimeout(300); assert.ok((await world()).nations >= 4, 'six tribes (fewer only if the land is too small)'); await page.selectOption('#scenario', 'balanced'); await page.click('#newWorld'); assert.equal((await world()).nations, 4); await closeWin('world');
+  });
+  await t('war and politics reach the screen: a declared war shows on the map list, in the news and in the location panel', async () => {
+    await ev(() => { const w = __world.S.world, [a, b] = w.liveNations(); w.declareWar(a, b, 'test'); w.census(); w.assignSoldiers(); w.warTick(); __world.renderPanels(true); });
+    await page.click('[data-win=soc]'); await page.waitForTimeout(300); assert.ok((await page.textContent('#warList')).includes('vs')); await closeWin('soc'); assert.ok((await page.textContent('#tpWars')) !== '0'); assert.ok((await page.textContent('#chronList')).includes('declares war'));
+  });
+  await t('H hides the panels for a clean map, and shows them again', async () => {
+    await page.keyboard.press('h'); assert.ok(!(await page.isVisible('#timePanel'))); await page.keyboard.press('h'); assert.ok(await page.isVisible('#timePanel'));
+  });
+  await t('extinction shows the banner and a new world can be started', async () => {
+    await ev(() => { const w = __world.S.world; w.people.forEach(p => { p.health = -1; }); for (let i = 0; i < 3; i++) w.step(); __world.renderPanels(true); }); await page.waitForTimeout(300); assert.ok(await page.isVisible('#banner')); await page.click('#again'); await page.waitForTimeout(300); assert.ok(!(await page.isVisible('#banner'))); assert.ok((await world()).people > 20);
+  });
+  await page.screenshot({ path: path.join(root, 'docs', 'world.png') }).catch(() => {});
   await t('no console or page errors anywhere', async () => assert.deepEqual(errs, []));
-  await browser.close();
-  console.log(`\n${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);
+  await browser.close(); console.log(`\n${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);
 })();

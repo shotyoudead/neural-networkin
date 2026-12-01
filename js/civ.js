@@ -104,7 +104,7 @@
         let t; if (e < 0.30) t = T.DEEP; else if (e < 0.36) t = T.WATER; else if (e < 0.40) t = T.SAND; else if (e < 0.66) t = m > 0.52 ? T.FOREST : T.GRASS; else if (e < 0.78) t = T.HILL; else t = T.MOUNT;
         this.terrain[i] = t; const r = hash(x, y, s + 5);
         if (t === T.WATER) fmax[i] = 4; else if (t === T.SAND) fmax[i] = 1.2; else if (t === T.GRASS) fmax[i] = 4.5 + r; else if (t === T.FOREST) { fmax[i] = 5.5; wmax[i] = 10 + r * 4; } else if (t === T.HILL) { fmax[i] = 2; wmax[i] = 3; smax[i] = 8 + r * 3; } else if (t === T.MOUNT) { smax[i] = 16 + r * 6; }
-        food[i] = fmax[i] * (0.6 + 0.4 * r); wood[i] = wmax[i] * 0.8; stone[i] = smax[i];
+        fmax[i] *= (this.opts.foodMult || 1); food[i] = fmax[i] * (0.6 + 0.4 * r); wood[i] = wmax[i] * 0.8; stone[i] = smax[i];
       }
     }
     placeFounders(brains) {
@@ -506,8 +506,8 @@
     yearly() {
       const era = ERAS[this.era], n = this.people.length; void era; if (this.yearlyEcon) this.yearlyEcon(); if (this.governYear) this.governYear(); if (this.diplomacyYear) this.diplomacyYear();
       if (!this.opts.noDisasters) {
-        if (this.R() < 0.012) { this.drought = 150; this.log('A drought withers the land', 'bad'); }
-        if (this.R() < Math.pow(n / 450, 2) * 0.05 * (1 - this.medicine)) this.plague(null, null, 'A plague sweeps through the crowded settlements');
+        if (this.R() < 0.012 * (this.opts.disasterMult || 1)) { this.drought = 150; this.log('A drought withers the land', 'bad'); }
+        if (this.R() < Math.pow(n / 450, 2) * 0.05 * (this.opts.disasterMult || 1) * (1 - this.medicine)) this.plague(null, null, 'A plague sweeps through the crowded settlements');
       }
       if (this.recentStarve > Math.max(6, n * 0.08)) this.log(`Famine: ${this.recentStarve} starved this year`, 'bad'); this.recentStarve = 0;
       if (this.crimeYear > Math.max(4, n * 0.05)) this.log(`A crime wave: ${this.crimeYear} crimes this year`, 'bad'); this.crimeYear = 0;

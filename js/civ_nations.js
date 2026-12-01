@@ -45,7 +45,7 @@
       for (const n of live) stamp(Math.round(n.capital.x), Math.round(n.capital.y), 9, n.id);
       for (const b of this.buildings) { if (!b.type || b.type === 'fire') continue; const nat = this.nations[b.nation]; if (!nat || !nat.alive) continue; stamp(b.x, b.y, 4 + (b.type === 'house' ? (b.tier >> 1) : 2), b.nation); }
       for (const n of live) { n.tiles = 0; n.cities = 0; } for (let i = 0; i < own.length; i++) if (own[i]) this.nations[own[i]].tiles++; for (const b of this.buildings) if (b.type === 'house' && this.nations[b.nation]) this.nations[b.nation].cities++;
-      this.nameLanguages();
+      this.ownerVer = (this.ownerVer || 0) + 1; this.nameLanguages();
     },
     nameLanguages() {
       for (const n of this.liveNations()) { const d = this.dictionary(n.id).find(x => x.concept === 'greet'); if (d && d.word) { const L = Civ.wordLetters(d.word); n.lang = { name: L[0].toUpperCase() + L.slice(1) + 'ish', greet: d.text }; } }

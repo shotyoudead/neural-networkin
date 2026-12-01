@@ -214,7 +214,7 @@
     },
     sampleExtra(last) {
       const ps = this.people, n = ps.length || 1; last.coin = ps.reduce((a, p) => a + p.coin, 0) / n; last.gini = this.gini; last.treasury = this.treasury; last.gdp = this.gdp; last.trade = this.tradeVolume;
-      last.fatigue = ps.reduce((a, p) => a + p.fatigue, 0) / n; last.infra = this.infra ? this.infra.overall : 0; last.inventions = this.inventions.length; last.roads = this.roadCount;
+      last.fatigue = ps.reduce((a, p) => a + p.fatigue, 0) / n; last.infra = this.infra ? this.infra.overall : 0; last.inventions = this.inventions.length; last.roads = this.roadCount; { const live = this.liveNations ? this.liveNations() : []; last.nations = live.length; last.wars = (this.wars || []).filter(w => w.active).length; last.dicts = live.filter(n => n.gov === 'dictatorship').length; }
       if (this.langSample) this.langSample(last);
     },
   });
