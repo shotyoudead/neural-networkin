@@ -11,6 +11,14 @@
     crowded: { name: 'Crowded continent', nations: 6, opts: {}, desc: 'Six tribes and little room: borders, rivalry and wars come early.' },
     eden: { name: 'Fertile Eden', nations: 4, opts: { foodMult: 1.4, disasterMult: 0.4 }, desc: 'Rich land and few disasters: fast growth and early cities.' },
     harsh: { name: 'Harsh land', nations: 3, opts: { foodMult: 0.65, disasterMult: 2 }, desc: 'Scarce food, frequent plagues and droughts. Survival is hard.' },
+    iceage: { name: 'Ice age', nations: 2, opts: { foodMult: 0.6, disasterMult: 1.3 }, desc: 'Two small tribes against the cold and hunger: fire and shelter decide everything.' },
+    peaceful: { name: 'Peaceful valley', nations: 4, opts: { hawk: 0, disasterMult: 0.6 }, desc: 'Gentle rulers and kind weather: do borders and trade stay peaceful?' },
+    plagueworld: { name: 'Plague world', nations: 3, opts: { disasterMult: 3, foodMult: 0.9 }, desc: 'Constant outbreaks and droughts: medicine is the race you must win.' },
+    bronze: { name: 'Bronze Age start', nations: 4, opts: { startK: 450 }, desc: 'Begin with farming, pottery, the wheel and bronze already known.' },
+    iron: { name: 'Iron Age empires', nations: 4, opts: { startK: 1200, hawk: 0.15 }, desc: 'Law, iron and currency from the start: wars come quickly.' },
+    medieval: { name: 'Medieval kingdoms', nations: 5, opts: { startK: 2800, hawk: 0.15 }, desc: 'Castles, paper and crowded kingdoms: feudal politics from day one.' },
+    industrial: { name: 'Industrial rivals', nations: 4, opts: { startK: 5700, hawk: 0.2 }, desc: 'Steam, factories and big armies: modern problems early.' },
+    duel: { name: 'Two superpowers', nations: 2, opts: { startK: 1200, hawk: 0.25 }, desc: 'Two large iron-age nations and no one else: a cold war or a hot one.' },
     warring: { name: 'Warring states', nations: 4, opts: { hawk: 0.25 }, desc: 'Hawkish rulers: expect many wars and shifting borders.' },
   };
   const speedNow = () => SPEEDS[S.speedIdx], dayRate = () => speedNow() * 60 / TPD;
@@ -27,7 +35,7 @@
   }
   function newWorld(spec = {}) {
     const sc = SCENARIOS[spec.scenario || S.scenario] || SCENARIOS.balanced, N = spec.nations || +$('nats').value || sc.nations, seed = spec.seed || +$('seed').value || 7;
-    const w = new Civ.World(Object.assign({ seed, nations: N, brains: makeBrains(14 * N, spec.brainJson) }, sc.opts));
+    const w = new Civ.World(Object.assign({ seed, nations: N, brains: makeBrains((sc.opts.startK ? 30 : 14) * N, spec.brainJson) }, sc.opts));
     S.world = w; S.sel = null; S.pin = null; S.natSel = 0; S.logN = 0; S.pending = []; S.talkSeen = 0; S.acc = 0; S.dictKey = ''; $('log').innerHTML = ''; $('days').innerHTML = ''; $('toasts').innerHTML = ''; $('banner').style.display = 'none';
     w.onDay = rep => { S.pending.push(rep); };
     w.log(`${N} tribe${N > 1 ? 's' : ''} begin${N > 1 ? '' : 's'}: ${w.liveNations().map(n => n.name).join(', ')}. They have no words yet. The Stone Age dawns.`, 'era');
@@ -174,6 +182,7 @@
       const sol = w.soldiersOf(n), wars = w.warsOf(n); h += '<div class="lp-h">MILITARY</div>' + lr('Soldiers', `${sol} (${pct(n.milFrac)} of adults)`) + lr('Power', w.armyPower(n).toFixed(0)) + lr('Forces', w.unitName()) + lr('Weariness', pct(n.weary));
       for (const wr of wars) { const o = w.nations[wr.a === n.id ? wr.d : wr.a]; h += lr(`<span class="bad">AT WAR</span>`, `${wr.a === n.id ? 'attacking' : 'defending vs'} ${o.name}`) + lr('', `<span class="dimtxt">${wr.battles} battles · ${wr.loss[n.id]} lost · ${wr.captured} settlements</span>`); }
       h += '<div class="lp-h">LANGUAGE</div>' + lr('Language', n.lang.name || '—') + lr('Greeting', `<span class="word" style="font-size:12px">${n.lang.greet}</span>`) + lr('Agreement', pct(w.languageAgreement(n.id)));
+      if (n.wonders && n.wonders.length) h += '<div class="lp-h">WONDERS</div>' + n.wonders.map(x => `<div class="dimtxt">${x.name} (Y${x.year})</div>`).join('');
       const ev = w.events.filter(e => e.text.includes(n.name)).slice(-3).reverse(); if (ev.length) h += '<div class="lp-h">RECENT HISTORY</div>' + ev.map(e => `<div class="dimtxt">[Y${e.year}] ${e.text}</div>`).join('');
     } else h += '<div class="lp-h">NATION</div>' + lr('Unclaimed', t >= 2 ? 'free land' : 'open water');
     $('locTitle').textContent = `Place (${p.x}, ${p.y})`; $('locBody').innerHTML = h;
@@ -200,7 +209,7 @@
     const rel = live.map(o => `<tr><td><span class="swatch" style="background:${o.color}"></span>${o.name}</td><td>${w.atWar(n, o) ? '<span class="bad">at war</span>' : w.truceUntil(n, o) > w.year ? 'truce' : w.contact(n, o) ? 'border' : 'distant'}</td><td>tension ${((n.tension[o.id] || 0) * 100).toFixed(0)}%</td><td>words in common ${(w.languageSimilarity(n.id, o.id) * 100).toFixed(0)}%</td></tr>`).join('');
     $('natDetail').innerHTML = `<div class="sec"><span class="swatch" style="background:${n.color}"></span>${n.name} ${n.alive ? '' : '(fallen)'}</div><div class="small">${n.alive ? `${w.rulerLabel(n)} · ${Civ.GOV_NAME[n.gov]} · dynasty ${n.dynasty}${n.parent ? ' · broke away from ' + (w.nations[n.parent] || {}).name : ''}` : ''}</div>
       <div class="kv" style="margin:6px 0"><span>approval</span>${bar(n.popularity, '#5dffa0')}<span>${pct(n.popularity)}</span><span>unrest</span>${bar(Math.min(1, n.unrest), '#ff6b6b')}<span>${pct(Math.min(1, n.unrest))}</span><span>repression</span>${bar(n.repression, '#b98cff')}<span>${pct(n.repression)}</span><span>taxes</span>${bar(n.tax / 0.4, '#ffb347')}<span>${pct(n.tax)}</span><span>war weariness</span>${bar(n.weary, '#ff9a6b')}<span>${pct(n.weary)}</span></div>
-      <div class="sec">Rulers</div><table class="t"><tbody>${reigns || '<tr><td class="hint">no reign has ended yet</td></tr>'}</tbody></table><div class="sec">Relations</div><table class="t"><tbody>${rel || '<tr><td class="hint">no neighbours</td></tr>'}</tbody></table><div class="sec">Wars</div>${wars || '<div class="hint">no wars yet</div>'}`;
+      <div class="sec">Wonders</div><div class="small">${(n.wonders || []).map(x => `${x.name} (Y${x.year})`).join('<br>') || '<span class="dimtxt">none yet</span>'}</div><div class="sec">Rulers</div><table class="t"><tbody>${reigns || '<tr><td class="hint">no reign has ended yet</td></tr>'}</tbody></table><div class="sec">Relations</div><table class="t"><tbody>${rel || '<tr><td class="hint">no neighbours</td></tr>'}</tbody></table><div class="sec">Wars</div>${wars || '<div class="hint">no wars yet</div>'}`;
   }
   function renderLang() {
     const w = S.world, live = w.liveNations(), key = live.map(n => n.id).join(); if (S.dictKey !== key) { S.dictKey = key; const cur = $('dictNation').value; $('dictNation').innerHTML = '<option value="">All nations</option>' + live.map(n => `<option value="${n.id}">${n.name}</option>`).join(''); $('dictNation').value = cur; }
@@ -225,7 +234,8 @@
   function renderNotables() {
     const w = S.world, ps = w.people, top = (f, n = 3) => ps.slice().sort((a, b) => f(b) - f(a)).slice(0, n), chip = p => `<a href="#" data-pid="${p.id}" style="color:#8fb4ff">${p.name}</a> <span class="hint">${(w.nations[p.nation] || {}).name || ''}</span>`;
     const rulers = w.liveNations().filter(n => n.ruler).map(n => `<div>${w.rulerLabel(n)} <span class="hint">of ${n.name}</span> · <a href="#" data-pid="${n.ruler.id}" style="color:#8fb4ff">inspect</a></div>`).join('');
-    $('notables').innerHTML = `<div class="hint">Rulers</div>${rulers}<div class="hint" style="margin-top:6px">Oldest</div>${top(p => p.ageT).map(p => `<div>${chip(p)} · ${(p.ageT / Civ.YEAR).toFixed(0)}y</div>`).join('')}<div class="hint" style="margin-top:6px">Most children</div>${top(p => p.kids).map(p => `<div>${chip(p)} · ${p.kids}</div>`).join('')}<div class="hint" style="margin-top:6px">Richest</div>${top(p => p.coin).map(p => `<div>${chip(p)} · ${p.coin.toFixed(0)}c</div>`).join('')}<div class="hint" style="margin-top:6px">Most wanted (crimes)</div>${top(p => p.crimes).filter(p => p.crimes).map(p => `<div>${chip(p)} · ${p.crimes}</div>`).join('') || '<div class="hint">none</div>'}`;
+    const greats = (w.greats || []).slice(-8).reverse().map(g => `<div>${g.name} <span class="hint">${g.kind} of ${g.nation} · Y${g.year}</span></div>`).join(''), wonders = w.liveNations().flatMap(n => (n.wonders || []).map(x => `<div>${x.name} <span class="hint">Y${x.year}</span></div>`)).join('');
+    $('notables').innerHTML = `<div class="hint">Wonders</div>${wonders || '<div class="hint">none yet</div>'}<div class="hint" style="margin-top:6px">Great people</div>${greats || '<div class="hint">none yet</div>'}<div class="hint" style="margin-top:6px">Rulers</div>${rulers}<div class="hint" style="margin-top:6px">Oldest</div>${top(p => p.ageT).map(p => `<div>${chip(p)} · ${(p.ageT / Civ.YEAR).toFixed(0)}y</div>`).join('')}<div class="hint" style="margin-top:6px">Most children</div>${top(p => p.kids).map(p => `<div>${chip(p)} · ${p.kids}</div>`).join('')}<div class="hint" style="margin-top:6px">Richest</div>${top(p => p.coin).map(p => `<div>${chip(p)} · ${p.coin.toFixed(0)}c</div>`).join('')}<div class="hint" style="margin-top:6px">Most wanted (crimes)</div>${top(p => p.crimes).filter(p => p.crimes).map(p => `<div>${chip(p)} · ${p.crimes}</div>`).join('') || '<div class="hint">none</div>'}`;
   }
 
   function renderPanels(force) {

@@ -6,7 +6,7 @@
     { id: 'tools', name: 'Stone tools', k: 2, desc: 'Sharper flakes make gathering a little faster', fx: { yield: 0.05 } },
     { id: 'fire', name: 'Controlled fire', k: 6, desc: 'Campfires warm and protect the tribe', fx: { med: 0.01, safety: -0.03 } },
     { id: 'spear', name: 'Spears', k: 14, desc: 'Hunting becomes safer and more productive', fx: { safety: -0.05, yield: 0.03 } },
-    { id: 'language', name: 'Shared language', cond: w => w.languageAgreement() >= 0.5 && w.langStats.ok >= 40, desc: 'A common vocabulary spreads knowledge faster', fx: { learn: 0.12 } },
+    { id: 'language', name: 'Shared language', ord: 45, cond: w => w.languageAgreement() >= 0.5 && w.langStats.ok >= 40, desc: 'A common vocabulary spreads knowledge faster', fx: { learn: 0.12 } },
     { id: 'baskets', name: 'Baskets & rope', k: 30, desc: 'Carrying food becomes easier', fx: { yield: 0.04 } },
     { id: 'agriculture', name: 'Agriculture', k: 100, desc: 'Seeds are planted: farming begins (Neolithic)', fx: { farm: 0.1 } },
     { id: 'pottery', name: 'Pottery', k: 150, desc: 'Stored grain lasts through the winter', fx: { farm: 0.12 } },
@@ -28,7 +28,54 @@
     { id: 'antibiotics', name: 'Antibiotics', k: 9300, desc: 'Infections become curable', fx: { med: 0.15 } },
     { id: 'computers', name: 'Computers', k: 11000, desc: 'The information age (Modern)', fx: { learn: 0.2 } },
     { id: 'internet', name: 'The internet', k: 12500, desc: 'Everyone is connected', fx: { trade: 0.25, learn: 0.2 } },
+    // ---- content pack 1: 41 more inventions (small effects: the big ones above stay the milestones). req = prerequisite ids.
+    { id: 'hides', name: 'Tanned hides', k: 4, desc: 'Leather clothes and tents', fx: { med: 0.005 } },
+    { id: 'bow', name: 'Bow & arrow', k: 20, req: ['spear'], desc: 'Hunters strike from far away', fx: { yield: 0.03, safety: -0.03 } },
+    { id: 'cooking', name: 'Cooking', k: 9, req: ['fire'], desc: 'Cooked food is safer and richer', fx: { med: 0.01, yield: 0.02 } },
+    { id: 'dogs', name: 'Tamed dogs', k: 25, req: ['fire'], desc: 'Dogs guard camps and help the hunt', fx: { safety: -0.03 } },
+    { id: 'fishing', name: 'Fishing nets', k: 40, req: ['baskets'], desc: 'Rivers and shores feed more mouths', fx: { yield: 0.03 } },
+    { id: 'shelters', name: 'Thatched roofs', k: 55, desc: 'Dry homes in wet seasons', fx: { med: 0.005 } },
+    { id: 'burial', name: 'Burial rites', k: 70, req: ['language'], desc: 'Grief gets a ceremony; the dead are remembered', fx: { learn: 0.03 } },
+    { id: 'canoe', name: 'Canoes', k: 120, req: ['baskets'], desc: 'Rivers become roads', fx: { trade: 0.04 } },
+    { id: 'sickle', name: 'Sickles', k: 130, req: ['agriculture'], desc: 'Harvests go faster', fx: { farm: 0.04 } },
+    { id: 'granary', name: 'Granaries', k: 180, req: ['pottery'], desc: 'Surplus grain is stored for lean years', fx: { farm: 0.05 } },
+    { id: 'domestic', name: 'Domestic animals', k: 240, req: ['agriculture'], desc: 'Goats, sheep and oxen join the farm', fx: { farm: 0.05, yield: 0.02 } },
+    { id: 'plough', name: 'The plough', k: 330, req: ['domestic', 'wheel'], desc: 'Oxen pull the soil open', fx: { farm: 0.08 } },
+    { id: 'brewing', name: 'Brewing', k: 270, req: ['pottery'], desc: 'Beer and wine: safe drink and good company', fx: { med: 0.005 } },
+    { id: 'copper', name: 'Copper smelting', k: 340, req: ['fire', 'pottery'], desc: 'Metal from rock', fx: { yield: 0.04 } },
+    { id: 'calendar', name: 'Calendar', k: 360, req: ['agriculture'], desc: 'Farmers know when to sow', fx: { farm: 0.05 } },
+    { id: 'irrigation', name: 'Irrigation', k: 450, req: ['plough'], desc: 'Canals bring water to dry fields', fx: { farm: 0.07 } },
+    { id: 'sailing', name: 'Sailing', k: 520, req: ['canoe', 'weaving'], desc: 'Sails carry goods and ideas along the coast', fx: { trade: 0.08 } },
+    { id: 'alphabet', name: 'Alphabet', k: 600, req: ['writing'], desc: 'A few symbols write any word', fx: { learn: 0.06 } },
+    { id: 'astronomy', name: 'Astronomy', k: 700, req: ['calendar', 'writing'], desc: 'The stars guide planting and travel', fx: { learn: 0.05, farm: 0.02 } },
+    { id: 'paved', name: 'Paved roads', k: 900, req: ['wheel', 'bronze'], desc: 'Stone roads connect towns', fx: { trade: 0.08 } },
+    { id: 'aqueducts', name: 'Aqueducts', k: 1250, req: ['bronze'], desc: 'Clean water flows into town', fx: { med: 0.03 } },
+    { id: 'rotation', name: 'Crop rotation', k: 2900, req: ['iron'], desc: 'Fields stay fertile longer', fx: { farm: 0.06 } },
+    { id: 'watermill', name: 'Watermills', k: 2750, req: ['wheel', 'iron'], desc: 'Rivers grind the grain', fx: { yield: 0.04 } },
+    { id: 'windmill', name: 'Windmills', k: 3300, req: ['watermill'], desc: 'Wind does the same on dry land', fx: { yield: 0.04 } },
+    { id: 'collar', name: 'Horse collar', k: 3000, req: ['plough'], desc: 'Horses plough faster than oxen', fx: { farm: 0.05 } },
+    { id: 'compass', name: 'Compass', k: 3500, req: ['sailing'], desc: 'Ships cross open seas', fx: { trade: 0.1 } },
+    { id: 'gunpowder', name: 'Gunpowder', k: 3700, req: ['iron'], desc: 'Fire and thunder change war and mining', fx: { safety: -0.03 } },
+    { id: 'banking', name: 'Banking', k: 3800, req: ['currency', 'paper'], desc: 'Loans fund trade and building', fx: { trade: 0.1 } },
+    { id: 'university', name: 'Universities', k: 4200, req: ['paper', 'math'], desc: 'Scholars gather and teach', fx: { learn: 0.1 } },
+    { id: 'optics', name: 'Lenses & optics', k: 4600, req: ['math'], desc: 'Spectacles, microscopes and telescopes', fx: { learn: 0.05, med: 0.02 } },
+    { id: 'steel', name: 'Steel', k: 5200, req: ['iron'], desc: 'Strong, cheap metal for machines', fx: { yield: 0.06 } },
+    { id: 'sanitation', name: 'Sewers & sanitation', k: 5800, req: ['steam'], desc: 'Cities stop poisoning themselves', fx: { med: 0.06 } },
+    { id: 'railways', name: 'Railways', k: 6000, req: ['steam', 'steel'], desc: 'Goods and people cross land quickly', fx: { trade: 0.12 } },
+    { id: 'telegraph', name: 'Telegraph', k: 6800, req: ['steam'], desc: 'News travels at the speed of lightning', fx: { learn: 0.05, trade: 0.05 } },
+    { id: 'fertiliser', name: 'Artificial fertiliser', k: 7200, req: ['germ'], desc: 'Yields rise sharply', fx: { farm: 0.08 } },
+    { id: 'vaccines', name: 'Vaccines', k: 7600, req: ['germ'], desc: 'Old killers are held back', fx: { med: 0.08 } },
+    { id: 'refrigeration', name: 'Refrigeration', k: 8200, req: ['electric'], desc: 'Food keeps for weeks', fx: { farm: 0.06 } },
+    { id: 'automobile', name: 'Automobiles', k: 8800, req: ['steel', 'electric'], desc: 'Personal travel', fx: { trade: 0.1 } },
+    { id: 'flight', name: 'Flight', k: 9600, req: ['automobile'], desc: 'Distances shrink', fx: { trade: 0.1 } },
+    { id: 'radio', name: 'Radio', k: 9000, req: ['electric'], desc: 'Voices reach everyone', fx: { learn: 0.06 } },
+    { id: 'plastics', name: 'Plastics', k: 10000, req: ['steel'], desc: 'Cheap, light, everywhere', fx: { yield: 0.04 } },
+    { id: 'nuclear', name: 'Nuclear power', k: 10500, req: ['electric', 'math'], desc: 'Vast energy, vast risk', fx: { yield: 0.1, safety: 0.02 } },
+    { id: 'satellites', name: 'Satellites', k: 11500, req: ['radio', 'flight'], desc: 'Eyes and ears in orbit', fx: { learn: 0.06, trade: 0.05 } },
+    { id: 'genetics', name: 'Genetics', k: 12000, req: ['computers', 'vaccines'], desc: 'Medicine reads the code of life', fx: { med: 0.1, farm: 0.05 } },
+    { id: 'ai', name: 'Artificial intelligence', k: 13500, req: ['internet'], desc: 'Machines learn too', fx: { learn: 0.15, yield: 0.1 } },
   ];
+  { const key = i => (i.k !== undefined ? i.k : i.ord); INVENTIONS.sort((a, b) => key(a) - key(b)); }                       // discovery list stays in knowledge order
   const JOBS = [null, 'farmer', 'hunter', 'woodcutter', 'miner', 'builder', 'teacher', 'merchant', 'doctor', 'police'];
   const BASE = { food: 1, wood: 1.4, stone: 2.2 };
   const INFRA_AGE = [0, 26, 34, 44, 56, 70, 84];
@@ -48,7 +95,7 @@
     // ---- inventions
     checkInventions() {
       for (const inv of INVENTIONS) {
-        if (this.invSet.has(inv.id)) continue; if (inv.cond ? !inv.cond(this) : this.K < inv.k) continue;
+        if (this.invSet.has(inv.id)) continue; if (inv.cond ? !inv.cond(this) : this.K < inv.k) continue; if (inv.req && !inv.req.every(r => this.invSet.has(r))) continue;
         this.invSet.add(inv.id); this.inventions.push({ id: inv.id, name: inv.name, day: this.dayNo, year: this.year });
         for (const [k, v] of Object.entries(inv.fx || {})) { if (k === 'safety') this.mods.safety *= 1 + v; else this.mods[k] += v; }
         if (inv.can) this.can[inv.can] = true;

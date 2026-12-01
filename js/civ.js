@@ -73,7 +73,7 @@
       this.firsts = {}; this.milestone = 100; this.recentStarve = 0; this.hasPolice = false; this.staffed = 0; this.doctors = 0; this.officers = 0; this.nations = [null]; this.owner = new Uint8Array(W * H); this.totals = { terror: 0, overthrows: 0, dictators: 0, civilwars: 0, wars: 0, warDead: 0 }; this.wars = [];
       this.genTerrain(); this.bGrid = new Int16Array(W * H).fill(-1); this._kOff = this.kernelSetup(); if (this.initSystems) this.initSystems();
       const brains = o.brains || Array.from({ length: o.founders || 30 }, () => new Brain(N_IN, [24, 16], N_OUT, false));
-      this.placeFounders(brains); this.sample();
+      this.placeFounders(brains); if (this.opts.startK) this.headStart(this.opts.startK); this.sample();
     }
     get popCap() { return Math.round(POPCAP[this.era] * (1 + 0.17 * (this.liveNations().length - 1 || 0))); }                         // carrying capacity rises with each age (farming, medicine, cities)
     get treasury() { let t = 0; for (const n of this.nations) if (n) t += n.treasury; return t; }
@@ -108,6 +108,10 @@
         if (t === T.WATER) fmax[i] = 4; else if (t === T.SAND) fmax[i] = 1.2; else if (t === T.GRASS) fmax[i] = 4.5 + r; else if (t === T.FOREST) { fmax[i] = 5.5; wmax[i] = 10 + r * 4; } else if (t === T.HILL) { fmax[i] = 2; wmax[i] = 3; smax[i] = 8 + r * 3; } else if (t === T.MOUNT) { smax[i] = 16 + r * 6; }
         fmax[i] *= (this.opts.foodMult || 1); food[i] = fmax[i] * (0.6 + 0.4 * r); wood[i] = wmax[i] * 0.8; stone[i] = smax[i];
       }
+    }
+    headStart(K) {                                                                           // scenarios that begin in a later age: knowledge, inventions and era are granted up front
+      this.K = K; while (this.era < ERAS.length - 1 && this.K >= ERAS[this.era + 1].at) this.era++; for (let i = 0; i < 8; i++) if (this.checkInventions) this.checkInventions();
+      for (const p of this.people) { p.w = 40; p.s = 40; p.f = 8; }                         // a civilisation that starts in a later age brings its tools and stores
     }
     placeFounders(brains) {
       if (this.foundNations) return this.foundNations(brains, this.opts.nations || 1);
@@ -532,7 +536,7 @@
     }
 
     yearly() {
-      const era = ERAS[this.era], n = this.people.length; void era; if (this.yearlyEcon) this.yearlyEcon(); if (this.governYear) this.governYear(); if (this.diplomacyYear) this.diplomacyYear();
+      const era = ERAS[this.era], n = this.people.length; void era; if (this.yearlyEcon) this.yearlyEcon(); if (this.governYear) this.governYear(); if (this.diplomacyYear) this.diplomacyYear(); if (this.eventsYear) this.eventsYear();
       if (!this.opts.noDisasters) {
         if (this.R() < 0.012 * (this.opts.disasterMult || 1)) { this.drought = 150; this.log('A drought withers the land', 'bad'); }
         if (this.R() < Math.pow(n / 450, 2) * 0.05 * (this.opts.disasterMult || 1) * (1 - this.medicine)) this.plague(null, null, 'A plague sweeps through the crowded settlements');

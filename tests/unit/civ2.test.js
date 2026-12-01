@@ -36,7 +36,7 @@ test('night: darkness slows people without shelter and cuts yields', () => {
 test('inventions: discovered in order by knowledge, apply effects, unlock buildings, and announce', () => {
   const w = mk(4); assert.equal(w.can.market, false); w.K = 3; w.checkInventions(); assert.ok(w.invSet.has('tools') && !w.invSet.has('fire')); assert.ok(w.mods.yield > 1);
   w.K = 700; w.checkInventions(); assert.ok(w.can.market && w.can.school && w.can.roads); assert.equal(w.can.hospital, false); assert.ok(w.today.inv.some(i => i.name === 'Currency'));
-  const y = w.mods.yield, m0 = w.medicine; w.K = 900; w.checkInventions(); assert.ok(w.can.hospital && w.medicine > m0); w.K = 20000; w.checkInventions(); assert.equal(w.inventions.length, Civ.INVENTIONS.length - 1 + (w.invSet.has('language') ? 1 : 0));
+  const y = w.mods.yield, m0 = w.medicine; w.K = 900; w.checkInventions(); assert.ok(w.can.hospital && w.medicine > m0); w.K = 20000; w.checkInventions(); assert.equal(w.inventions.length, Civ.INVENTIONS.length - (w.invSet.has('language') ? 0 : 2));   // without a shared language 'Burial rites' is locked too
   assert.ok(w.mods.yield > y && w.mods.learn > 1.5 && w.medicine <= 0.92); const names = w.events.filter(e => e.kind === 'tech'); assert.ok(names.length >= 20);
   const rep = w.buildReport(); assert.ok(rep.lines.some(l => l.kind === 'tech') && rep.inv.length > 10);
 });
