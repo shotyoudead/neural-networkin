@@ -7,7 +7,11 @@
   const LAYERS = [['terrain', 'Terrain'], ['political', 'Political'], ['language', 'Language'], ['government', 'Government'], ['density', 'Population'], ['homes', 'Housing'], ['traffic', 'Traffic'], ['resources', 'Resources']];
   const GOVCOL = { monarchy: [230, 190, 70], republic: [90, 150, 240], dictatorship: [220, 70, 70] };
   const M = { cam: { x: W / 2, y: H / 2, s: 8 }, layer: 'terrain', S: null, smoke: [], lightR: 1, edges: [], edgeVer: -1, labels: [], sel: null, hover: null, drag: null, onClick: null, onHover: null, flash: 0 };
-  const base = document.createElement('canvas'); base.width = W; base.height = H; const bctx = base.getContext('2d'), img = bctx.createImageData(W, H);
+  // Terrain is baked once per world at R pixels per tile (smooth coasts, shading, texture); everything that changes (crops, roads, territory,
+  // season, layers) is a small per-tile overlay that is smoothed, clipped to the land and composited on top.
+  const mk = () => document.createElement('canvas');
+  const base = mk(), mask = mk(), ov = mk(), ovHi = mk(), comp = mk(); ov.width = W; ov.height = H; const octx = ov.getContext('2d'), ovImg = octx.createImageData(W, H);
+  M.R = 8; M.detail = { low: 4, normal: 8, high: 12 };
   const dark = document.createElement('canvas'), dctx = dark.getContext('2d');
   const glow = document.createElement('canvas'); glow.width = glow.height = 96; { const g = glow.getContext('2d'), gr = g.createRadialGradient(48, 48, 0, 48, 48, 48); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 96, 96); }
   const langHue = n => { const s = (n.lang && n.lang.name) || n.name; let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360; return h; };
@@ -17,11 +21,11 @@
   M.fit = function () { const ins = M.inset(); M.cam.s = Math.min((innerWidth - ins) / W, (innerHeight - 40) / H) * 0.96; M.cam.x = W / 2 - ins / 2 / M.cam.s; M.cam.y = H / 2; };
   M.toWorld = (sx, sy) => ({ x: (sx - innerWidth / 2) / M.cam.s + M.cam.x, y: (sy - innerHeight / 2) / M.cam.s + M.cam.y });
   M.toScreen = (x, y) => ({ x: (x - M.cam.x) * M.cam.s + innerWidth / 2, y: (y - M.cam.y) * M.cam.s + innerHeight / 2 });
-  M.zoom = function (f, sx, sy) { const before = M.toWorld(sx, sy), s = Math.max(1.6, Math.min(70, M.cam.s * f)); M.cam.s = s; const after = M.toWorld(sx, sy); M.cam.x += before.x - after.x; M.cam.y += before.y - after.y; };
-  M.pan = function (dx, dy) { M.cam.x += dx / M.cam.s; M.cam.y += dy / M.cam.s; M.cam.x = Math.max(-5, Math.min(W + 5, M.cam.x)); M.cam.y = Math.max(-5, Math.min(H + 5, M.cam.y)); };
+  M.zoom = function (f, sx, sy) { M.moved = performance.now(); const before = M.toWorld(sx, sy), s = Math.max(1.6, Math.min(70, M.cam.s * f)); M.cam.s = s; const after = M.toWorld(sx, sy); M.cam.x += before.x - after.x; M.cam.y += before.y - after.y; };
+  M.pan = function (dx, dy) { M.moved = performance.now(); M.cam.x += dx / M.cam.s; M.cam.y += dy / M.cam.s; M.cam.x = Math.max(-5, Math.min(W + 5, M.cam.x)); M.cam.y = Math.max(-5, Math.min(H + 5, M.cam.y)); };
   // pixels at the left covered by the rail and the open drawer: the world is centred in what is left
   M.inset = function () { const d = document.getElementById('drawer'), r = document.getElementById('rail'); return (r ? r.offsetWidth : 0) + (d && d.offsetParent !== null ? d.offsetWidth : 0); };
-  M.focus = function (x, y, s) { if (s) M.cam.s = Math.max(M.cam.s, s); M.cam.x = x - M.inset() / 2 / M.cam.s; M.cam.y = y; };
+  M.focus = function (x, y, s) { M.moved = performance.now(); if (s) M.cam.s = Math.max(M.cam.s, s); M.cam.x = x - M.inset() / 2 / M.cam.s; M.cam.y = y; };
 
   function bind(c) {
     c.addEventListener('mousedown', e => { M.drag = { x: e.clientX, y: e.clientY, moved: false, btn: e.button }; });
@@ -39,33 +43,133 @@
   // ---- the base image: terrain plus whichever layer is showing
   const MINI = { mine: '#d9824a', smithy: '#ff6a3a', granary: '#e6c86a', temple: '#f2e6ff', barracks: '#d04a4a', walls: '#9a9a9a', port: '#4aa3ff', library: '#7a5cff', tavern: '#c9863a', workshop: '#b0794a' };
   const hexRgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-  function paint(w) {
-    const d = img.data, T = Civ.T, wint = w.winter ? 0.38 : (w.season > 0.65 ? 0.12 : 0), dr = w.drought > 0 ? 0.35 : 0, N = W * H, L = M.layer, own = w.owner;
-    const dens = L === 'density' ? new Float32Array(N) : null; if (dens) for (const p of w.people) { const i = Math.round(p.y) * W + Math.round(p.x); if (i >= 0 && i < N) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const j = i + dy * W + dx; if (j >= 0 && j < N) dens[j] += 0.3; } }
-    const nat = w.nations; const polit = L === 'political' || L === 'language' || L === 'government';
-    for (let i = 0; i < N; i++) {
-      const t = w.terrain[i]; let c;
-      if (t === T.DEEP) c = C.deep; else if (t === T.WATER) c = C.water; else if (t === T.SAND) c = C.sand;
-      else if (t === T.GRASS) c = w.farm[i] ? mix(C.dry, C.farm, Math.min(1, w.food[i] / w.foodMax[i])) : mix(C.grassD, C.grassL, Math.min(1, w.food[i] / Math.max(1, w.foodMax[i])));
-      else if (t === T.FOREST) c = mix(C.grassD, C.forest, 0.35 + 0.65 * Math.min(1, w.wood[i] / Math.max(1, w.woodMax[i])));
-      else if (t === T.HILL) c = mix(C.hill, C.grassD, 0.3); else c = mix(C.mount, C.snow, Math.min(1, ((i * 7919) % 100) / 220 + 0.15));
-      if (t >= T.SAND) { if (wint) c = mix(c, C.white, wint); if (dr) c = mix(c, C.dry, dr); if (w.road[i]) c = mix(c, C.road, 0.75); }
-      if (w.dep && w.dep[i]) { const kd = Civ.DEPOSITS[w.dep[i]], known = w.depKnown(w.dep[i]); if (L === 'resources') c = known ? hexRgb(kd.col) : mix(c, C.ink, 0.5); else if (known) c = mix(c, hexRgb(kd.col), 0.45); }
-      else if (L === 'resources' && t >= T.SAND) c = mix(c, C.ink, 0.65);
-      if (polit && t >= T.SAND) { const n = nat[own[i]]; if (n) { let col = n.rgb; if (L === 'language') col = Civ.hslToRgb(langHue(n), 0.7, 0.55); else if (L === 'government') col = GOVCOL[n.gov] || n.rgb; c = mix(mix(c, C.ink, 0.15), col, 0.55); } else c = mix(c, C.ink, 0.35); }
-      else if (L === 'density') c = mix(mix(c, C.ink, 0.65), [255, 170, 60], Math.min(1, dens[i]));
-      else if (L === 'homes') { const b = w.bGrid[i]; c = b >= 0 && w.buildings[b].type === 'house' ? [255, 170, 60] : mix(c, C.ink, 0.6); }
-      else if (L === 'traffic') c = mix(mix(c, C.ink, 0.6), [120, 220, 255], Math.min(1, w.traffic[i] / 40));
-      d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
-    }
-    bctx.putImageData(img, 0, 0);
+  const PAL = ['#123a66', '#2f7fb5', '#e2d29b', '#dcc07c', '#6aa84a', '#b8b45c', '#2f7a3a', '#436f5a', '#a4b394', '#1f6b34', '#8f8b66', '#9ea3a8'].map(hexRgb);   // biome colours (see worldgen BIOMES)
+  const TEX = [0.04, 0.05, 0.1, 0.09, 0.14, 0.14, 0.2, 0.18, 0.1, 0.22, 0.16, 0.14], SNOW = hexRgb('#f1f5f8'), SHALLOW = PAL[1], DEEPC = PAL[0];
+  const sstep = t => { t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }, vn = Civ.WorldGenNoise || (G.WorldGen && G.WorldGen.vnoise);
+  const LEG_E = [0.12, 0.3, 0.39, 0.5, 0.55, 0.68, 0.85], LEG_B = [0, 1, 2, 4, 6, 10, 11];
+  // tile fields for the baker: real elevation and biome from the generator, or (older worlds) derived from the terrain classes
+  function tileFields(w) {
+    const N = W * H; if (w.elev && w.biome) return { E: w.elev, B: w.biome, sea: w.sea };
+    let E = new Float32Array(N), B = new Uint8Array(N); for (let i = 0; i < N; i++) { E[i] = LEG_E[w.terrain[i]] + ((i * 2654435761 >>> 0) % 1000) / 1000 * 0.03; B[i] = LEG_B[w.terrain[i]]; }
+    for (let k = 0; k < 2; k++) { const o = new Float32Array(N); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let s = 0, n = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H) { s += E[yy * W + xx]; n++; } } o[y * W + x] = s / n; } E = o; }
+    return { E, B, sea: 0.34 };
   }
+  // bake a rectangle of tiles (x0,y0,tw,th) at R pixels per tile into two canvases: colour and a land mask. Noise is sampled in world units so
+  // every resolution shows the same coastline; above 8 px/tile extra fine octaves add grass, canopy and rock detail.
+  function bakeRegion(f, seed, x0, y0, tw, th, R, outBase, outMask) {
+    const E = f.E, Bm = f.B, sea = f.sea, sd = seed * 13, PW = tw * R, PH = th * R, N = W * H, fine = R > 9 ? Math.min(1, (R - 8) / 20) : 0, noise = vn || (() => 0.5);
+    outBase.width = PW; outBase.height = PH; outMask.width = PW; outMask.height = PH;
+    const bi = outBase.getContext('2d').createImageData(PW, PH), mi = outMask.getContext('2d').createImageData(PW, PH), bd = bi.data, md = mi.data;
+    let mountAt = 9, maxE = 0; for (let i = 0; i < N; i++) { if (Bm[i] === 11 && E[i] < mountAt) mountAt = E[i]; if (E[i] > maxE) maxE = E[i]; }
+    const land = new Uint8Array(N); for (let i = 0; i < N; i++) land[i] = E[i] > sea ? 1 : 0; const ci = [0, 0, 0, 0], wk = [0, 0, 0, 0];
+    for (let py = 0; py < PH; py++) {
+      const wy = y0 + (py + 0.5) / R, fy = wy - 0.5, iy = Math.floor(fy), v = fy - iy, yy0 = iy < 0 ? 0 : iy, yy1 = iy + 1 >= H ? H - 1 : iy + 1, Y8 = wy * 8;
+      for (let px = 0; px < PW; px++) {
+        const wx = x0 + (px + 0.5) / R, fx = wx - 0.5, ix = Math.floor(fx), u = fx - ix, xx0 = ix < 0 ? 0 : ix, xx1 = ix + 1 >= W ? W - 1 : ix + 1, X8 = wx * 8;
+        ci[0] = yy0 * W + xx0; ci[1] = yy0 * W + xx1; ci[2] = yy1 * W + xx0; ci[3] = yy1 * W + xx1; wk[0] = (1 - u) * (1 - v); wk[1] = u * (1 - v); wk[2] = (1 - u) * v; wk[3] = u * v;
+        const e00 = E[ci[0]], e10 = E[ci[1]], e01 = E[ci[2]], e11 = E[ci[3]], e = e00 * wk[0] + e10 * wk[1] + e01 * wk[2] + e11 * wk[3];
+        const ep = e + (noise(X8 / 3.3, Y8 / 3.3, sd) - 0.5) * 0.05 + (noise(X8 / 10, Y8 / 10, sd + 1) - 0.5) * 0.05, o = (py * PW + px) * 4, a = sstep((ep - sea) / 0.012 + 0.5);
+        let r, g, bl;
+        if (a > 0) {
+          let sr = 0, sg = 0, sb = 0, ws = 0, dom = 0, dw = -1;
+          for (let k = 0; k < 4; k++) { const wgt = wk[k] * (land[ci[k]] ? 1 : 0.03), col = PAL[Bm[ci[k]]]; sr += col[0] * wgt; sg += col[1] * wgt; sb += col[2] * wgt; ws += wgt; if (wgt > dw) { dw = wgt; dom = Bm[ci[k]]; } }
+          r = sr / ws; g = sg / ws; bl = sb / ws; const tex = TEX[dom];
+          let sh = 1 + (noise(X8 / 2.1, Y8 / 2.1, sd + 2) - 0.5) * tex * 1.6 + (noise(X8 / 5.5, Y8 / 5.5, sd + 3) - 0.5) * tex;
+          if (fine) sh += (noise(wx * 14, wy * 14, sd + 6) - 0.5) * tex * 1.5 * fine + (noise(wx * 32, wy * 32, sd + 7) - 0.5) * tex * 1.1 * fine;     // grass blades, grit
+          if (dom === 6 || dom === 7 || dom === 9) { const tr = noise(X8 / 1.7, Y8 / 1.7, sd + 4); sh *= 0.82 + 0.3 * sstep((tr - 0.42) * 5); if (fine) sh *= 0.9 + 0.2 * sstep((noise(wx * 22, wy * 22, sd + 8) - 0.45) * 5) * fine + 0.1 * (1 - fine); }
+          const dEx = (e10 - e00) * (1 - v) + (e11 - e01) * v, dEy = (e01 - e00) * (1 - u) + (e11 - e10) * u; sh *= Math.max(0.68, Math.min(1.28, 1 - (dEx * 0.7 + dEy * 0.9) * 2.4));
+          let epS = ep;
+          if (dom >= 10) {                                                                                            // rocky micro-relief: ridges and gullies instead of flat tile-sized patches
+            const rel = (xx, yy) => noise(xx / 6, yy / 6, sd + 10) * 0.55 + noise(xx / 13, yy / 13, sd + 11) * 0.3 + noise(xx / 3, yy / 3, sd + 12) * 0.15, r0 = rel(X8, Y8), rx = rel(X8 + 1.3, Y8), ry = rel(X8, Y8 + 1.3);
+            sh *= Math.max(0.5, Math.min(1.45, 1 - ((rx - r0) * 0.8 + (ry - r0) * 1.1) * (dom === 11 ? 8 : 4))) * (0.9 + (r0 - 0.5) * 0.35); epS = ep + (r0 - 0.5) * 0.14;
+            if (fine) sh *= 1 + (noise(wx * 26, wy * 26, sd + 13) - 0.5) * 0.35 * fine;
+          }
+          r *= sh; g *= sh; bl *= sh;
+          if (dom === 11) { const sn = sstep(((epS - mountAt) / Math.max(0.05, maxE - mountAt)) * 1.6 - 0.1); if (sn > 0) { r += (SNOW[0] * sh - r) * sn; g += (SNOW[1] * sh - g) * sn; bl += (SNOW[2] * sh - bl) * sn; } }
+          const wet = 1 - sstep((ep - sea) / 0.03); if (wet > 0) { r = r * (1 - wet * 0.55) + PAL[2][0] * wet * 0.55; g = g * (1 - wet * 0.55) + PAL[2][1] * wet * 0.55; bl = bl * (1 - wet * 0.55) + PAL[2][2] * wet * 0.55; }
+        }
+        if (a < 1) {
+          const dpt = sea - ep, d = sstep(dpt / 0.24), s2 = 1 + (noise(X8 / 4, Y8 / 4, sd + 5) - 0.5) * 0.06 + (fine ? (noise(wx * 18, wy * 18, sd + 9) - 0.5) * 0.04 * fine : 0), wr = (SHALLOW[0] + (DEEPC[0] - SHALLOW[0]) * d) * s2, wg = (SHALLOW[1] + (DEEPC[1] - SHALLOW[1]) * d) * s2, wb = (SHALLOW[2] + (DEEPC[2] - SHALLOW[2]) * d) * s2;
+          const foam = dpt > 0 && dpt < 0.02 ? (1 - dpt / 0.02) * 0.22 : 0;
+          if (a > 0) { r = r * a + (wr + foam * 80) * (1 - a); g = g * a + (wg + foam * 80) * (1 - a); bl = bl * a + (wb + foam * 80) * (1 - a); } else { r = wr + foam * 90; g = wg + foam * 90; bl = wb + foam * 90; }
+        }
+        bd[o] = r; bd[o + 1] = g; bd[o + 2] = bl; bd[o + 3] = 255; md[o] = 255; md[o + 1] = 255; md[o + 2] = 255; md[o + 3] = a * 255;
+      }
+    }
+    outBase.getContext('2d').putImageData(bi, 0, 0); outMask.getContext('2d').putImageData(mi, 0, 0);
+  }
+  M.bake = function (w) { M.fields = tileFields(w); for (const c of [ovHi, comp]) { c.width = W * M.R; c.height = H * M.R; } bakeRegion(M.fields, w.seed || 1, 0, 0, W, H, M.R, base, mask); M.bakedFor = w; M.bakedR = M.R; M.dirty = true; M.patch = null; };
+  // ---- zoom-in detail: when you look closely, the visible part is re-baked at up to 32 px per tile (only once the camera has settled)
+  const patch = { base: mk(), mask: mk(), comp: mk(), ovHi: mk(), x0: 0, y0: 0, tw: 0, th: 0, R: 0, ok: false, dirty: false };
+  function wantPatch(w, s, ox, oy) {
+    if (s < 12) { patch.ok = false; return; }
+    const x0 = Math.max(0, Math.floor(-ox / s) - 1), y0 = Math.max(0, Math.floor(-oy / s) - 1), x1 = Math.min(W, Math.ceil((innerWidth - ox) / s) + 1), y1 = Math.min(H, Math.ceil((innerHeight - oy) / s) + 1), tw = x1 - x0, th = y1 - y0; if (tw < 1 || th < 1) return;
+    const R = Math.max(8, Math.min(32, Math.floor(Math.sqrt(1.15e6 / (tw * th))), Math.ceil(s * (M.dpr || 1) / 1.3)));
+    const covers = patch.ok && x0 >= patch.x0 && y0 >= patch.y0 && x1 <= patch.x0 + patch.tw && y1 <= patch.y0 + patch.th && patch.R >= R * 0.7;
+    const now = performance.now(), still = now - (M.moved || 0) > 220; if (covers || !still || now - (patch.t || 0) < 400) return;
+    const mx = Math.min(2, Math.floor((tw + 2) / 6)), px0 = Math.max(0, x0 - mx), py0 = Math.max(0, y0 - mx), px1 = Math.min(W, x1 + mx), py1 = Math.min(H, y1 + mx), ptw = px1 - px0, pth = py1 - py0, R2 = Math.max(8, Math.min(32, Math.floor(Math.sqrt(1.4e6 / (ptw * pth))), R));
+    bakeRegion(M.fields, w.seed || 1, px0, py0, ptw, pth, R2, patch.base, patch.mask); patch.comp.width = ptw * R2; patch.comp.height = pth * R2; patch.ovHi.width = ptw * R2; patch.ovHi.height = pth * R2;
+    Object.assign(patch, { x0: px0, y0: py0, tw: ptw, th: pth, R: R2, ok: true, dirty: true, t: now });
+  }
+  function composePatch() {
+    const c = patch.comp.getContext('2d'), h = patch.ovHi.getContext('2d'), PW = patch.comp.width, PH = patch.comp.height; c.globalCompositeOperation = 'source-over'; c.drawImage(patch.base, 0, 0);
+    h.globalCompositeOperation = 'source-over'; h.clearRect(0, 0, PW, PH); h.imageSmoothingEnabled = true; h.imageSmoothingQuality = 'high'; h.drawImage(ov, patch.x0, patch.y0, patch.tw, patch.th, 0, 0, PW, PH); h.globalCompositeOperation = 'destination-in'; h.drawImage(patch.mask, 0, 0); h.globalCompositeOperation = 'source-over'; c.drawImage(patch.ovHi, 0, 0); patch.dirty = false;
+  }
+  // ---- the per-tile overlay (alpha-blended colour per tile)
+  function paintOverlay(w) {
+    const d = ovImg.data, T = Civ.T, wint = w.winter ? 0.38 : (w.season > 0.65 ? 0.12 : 0), dr = w.drought > 0 ? 0.35 : 0, N = W * H, L = M.layer, own = w.owner, nat = w.nations, terr = w.terrain;
+    const dens = L === 'density' ? new Float32Array(N) : null; if (dens) for (const p of w.people) { const i = Math.round(p.y) * W + Math.round(p.x); if (i >= 0 && i < N) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const j = i + dy * W + dx; if (j >= 0 && j < N) dens[j] += 0.3; } }
+    const polit = L === 'political' || L === 'language' || L === 'government', dim = L === 'density' || L === 'homes' || L === 'traffic' || L === 'resources';
+    for (let i = 0; i < N; i++) {
+      let r = 0, g = 0, b = 0, a = 0; const t = terr[i], o = i * 4;
+      const over = (cr, cg, cb, ca) => { if (ca <= 0) return; const na = ca + a * (1 - ca); r = (cr * ca + r * a * (1 - ca)) / na; g = (cg * ca + g * a * (1 - ca)) / na; b = (cb * ca + b * a * (1 - ca)) / na; a = na; };
+      if (t >= T.SAND) {
+        if (!dim) {
+          const fm = w.foodMax[i]; if (t >= T.GRASS && t <= T.FOREST && !w.farm[i] && fm > 1) { const ratio = Math.min(1, w.food[i] / fm); if (ratio < 0.5) over(190, 165, 100, (0.5 - ratio) * 0.4); }     // grazed-out land dries
+          if (w.farm[i]) over(214, 184, 80, 0.35 + 0.35 * Math.min(1, w.food[i] / Math.max(1, w.foodMax[i])));
+          if (w.road[i]) over(154, 123, 82, 0.7); if (dr) over(201, 178, 122, dr); if (wint) over(242, 246, 250, wint);
+        } else over(20, 24, 40, 0.62);
+        if (w.dep && w.dep[i]) { const kd = Civ.DEPOSITS[w.dep[i]], known = w.depKnown(w.dep[i]), col = hexRgb(kd.col); if (L === 'resources') over(col[0], col[1], col[2], known ? 0.95 : 0.12); else if (known) over(col[0], col[1], col[2], 0.5); }
+        if (polit) { const n = nat[own[i]]; if (n) { let col = n.rgb; if (L === 'language') col = Civ.hslToRgb(langHue(n), 0.7, 0.55); else if (L === 'government') col = GOVCOL[n.gov] || n.rgb; over(col[0], col[1], col[2], 0.4); } }
+        else if (L === 'density') over(255, 170, 60, Math.min(1, dens[i]) * 0.9);
+        else if (L === 'homes') { const bb = w.bGrid[i]; if (bb >= 0 && w.buildings[bb].type === 'house') over(255, 170, 60, 0.95); }
+        else if (L === 'traffic') over(120, 220, 255, Math.min(1, w.traffic[i] / 40) * 0.9);
+      }
+      d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = a * 255;
+    }
+    octx.putImageData(ovImg, 0, 0);
+  }
+  // base + smoothed overlay clipped to the land -> comp (redone every few frames, or at once when something big changed)
+  function compose(w) {
+    if (M.bakedFor !== w || M.bakedR !== M.R) M.bake(w); paintOverlay(w); patch.dirty = patch.ok;
+    const c = comp.getContext('2d'), h = ovHi.getContext('2d'), HW = comp.width, HH = comp.height; c.globalCompositeOperation = 'source-over'; c.drawImage(base, 0, 0);
+    h.globalCompositeOperation = 'source-over'; h.clearRect(0, 0, HW, HH); h.imageSmoothingEnabled = true; h.imageSmoothingQuality = 'high'; h.drawImage(ov, 0, 0, HW, HH); h.globalCompositeOperation = 'destination-in'; h.drawImage(mask, 0, 0); h.globalCompositeOperation = 'source-over';
+    c.drawImage(ovHi, 0, 0); M.dirty = false;
+  }
+  M.patchInfo = () => ({ ok: patch.ok, R: patch.R, tw: patch.tw, th: patch.th, x0: patch.x0, y0: patch.y0 });
+  M.baseSize = () => ({ w: base.width, h: base.height });
+  M.setDetail = function (name) { const r = M.detail[name] || 8; if (r !== M.R) { M.R = r; M.dirty = true; } };
   // border segments and label anchors are rebuilt only when territory changes
   function rebuild(w) {
-    M.edgeVer = w.ownerVer; const own = w.owner, e = []; const sums = {};
+    M.edgeVer = w.ownerVer; const own = w.owner, sums = {}, T = Civ.T, terr = w.terrain, per = {}; const D = 0.07;
+    // directed boundary edges (owner on the right-hand side) between this nation's land and any other land, chained into polylines and smoothed
+    const SIDES = [[0, -1, 0, 0, 1, 0], [1, 0, 1, 0, 1, 1], [0, 1, 1, 1, 0, 1], [-1, 0, 0, 1, 0, 0]];                     // dx, dy, then the edge's start and end vertex offsets
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const o = own[y * W + x]; if (!o) continue; const s = sums[o] || (sums[o] = { x: 0, y: 0, n: 0 }); s.x += x; s.y += y; s.n++;
-      if (x + 1 < W && own[y * W + x + 1] !== o) e.push([x + 1, y, 0, o]); else if (x + 1 >= W) e.push([x + 1, y, 0, o]); if (y + 1 < H && own[(y + 1) * W + x] !== o) e.push([x, y + 1, 1, o]); }
-    M.edges = e; M.sums = sums;
+      for (const [dx, dy, sx, sy, ex, ey] of SIDES) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; const j = yy * W + xx; if (terr[j] < T.SAND || own[j] === o) continue;
+        (per[o] || (per[o] = [])).push({ x1: x + sx, y1: y + sy, x2: x + ex, y2: y + ey, used: false }); } }
+    const paths = [];
+    for (const o of Object.keys(per)) { const es = per[o], outs = new Map(), ends = new Set(), key = (x, y) => y * 1000 + x;
+      for (const e of es) { const k = key(e.x1, e.y1); if (!outs.has(k)) outs.set(k, []); outs.get(k).push(e); ends.add(key(e.x2, e.y2)); }
+      const chain = start => { const pts = [start]; let cur = start; cur.used = true; for (;;) { const nx = (outs.get(key(cur.x2, cur.y2)) || []).find(q => !q.used); if (!nx) break; nx.used = true; pts.push(nx); cur = nx; } return pts; };
+      const runs = []; for (const e of es) if (!e.used && !ends.has(key(e.x1, e.y1))) runs.push(chain(e)); for (const e of es) if (!e.used) runs.push(chain(e));
+      for (const run of runs) {
+        // vertices pushed toward the owner by the average normal of the edges that meet there, then Chaikin-smoothed twice
+        const norm = e => { const dx = e.x2 - e.x1, dy = e.y2 - e.y1; return [-dy, dx]; }; let pts = []; const closed = run.length > 2 && run[0].x1 === run[run.length - 1].x2 && run[0].y1 === run[run.length - 1].y2;
+        for (let k = 0; k <= run.length; k++) { const prev = run[k - 1] || (closed ? run[run.length - 1] : null), next = run[k] || (closed ? run[0] : null), v = next ? [next.x1, next.y1] : [prev.x2, prev.y2]; let nx = 0, ny = 0, c = 0; for (const e of [prev, next]) if (e) { const q = norm(e); nx += q[0]; ny += q[1]; c++; } pts.push([v[0] + D * nx / c, v[1] + D * ny / c]); }
+        if (closed) pts.pop();
+        for (let it = 0; it < 2; it++) { const out = []; const n = pts.length, lim = closed ? n : n - 1; if (!closed) out.push(pts[0]); for (let k = 0; k < lim; k++) { const p0 = pts[k], p1 = pts[(k + 1) % n]; out.push([0.75 * p0[0] + 0.25 * p1[0], 0.75 * p0[1] + 0.25 * p1[1]], [0.25 * p0[0] + 0.75 * p1[0], 0.25 * p0[1] + 0.75 * p1[1]]); } if (!closed) out.push(pts[n - 1]); pts = out; }
+        paths.push({ o: +o, pts, closed }); } }
+    M.paths = paths; M.edges = paths; M.sums = sums;
   }
 
     function drawBuilding(c, b, t, local) {
@@ -102,14 +206,15 @@
 
   M.render = function (t, dt, speed) {
     const w = M.S.world, c = M.ctx, d = M.dpr, cam = M.cam, s = cam.s, L = M.layer; if (!w) return;
-    paint(w); if (M.edgeVer !== w.ownerVer) rebuild(w);
+    M.frameN = (M.frameN || 0) + 1; if (M.dirty || M.bakedFor !== w || M.layer !== M.lastLayer || M.frameN % 6 === 0) { compose(w); M.lastLayer = M.layer; } if (M.edgeVer !== w.ownerVer) rebuild(w);
     c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#071027'; c.fillRect(0, 0, c.width, c.height);
     c.setTransform(d, 0, 0, d, 0, 0); const ox = innerWidth / 2 - cam.x * s, oy = innerHeight / 2 - cam.y * s;
-    c.imageSmoothingEnabled = false; c.drawImage(base, ox, oy, W * s, H * s);
+    c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(comp, ox, oy, W * s, H * s);
+    wantPatch(w, s, ox, oy); if (patch.ok) { if (patch.dirty) composePatch(); c.drawImage(patch.comp, patch.x0 * s + ox, patch.y0 * s + oy, patch.tw * s, patch.th * s); }
     const vis = (x, y, m = 2) => { const sx = x * s + ox, sy = y * s + oy; return sx > -m * s && sx < innerWidth + m * s && sy > -m * s && sy < innerHeight + m * s; };
     // borders
     const polit = L === 'political' || L === 'language' || L === 'government' || s > 5;
-    if (polit && M.edges.length) { c.lineWidth = Math.max(1, s * 0.12); c.lineCap = 'round'; for (const [x, y, dir, o] of M.edges) { if (!vis(x, y)) continue; const n = w.nations[o]; c.strokeStyle = n ? (L === 'political' || s > 5 ? `rgba(${n.rgb[0]},${n.rgb[1]},${n.rgb[2]},.95)` : 'rgba(255,255,255,.4)') : 'rgba(255,255,255,.3)'; c.beginPath(); c.moveTo(x * s + ox, y * s + oy); c.lineTo((x + (dir === 1 ? 1 : 0)) * s + ox, (y + (dir === 0 ? 1 : 0)) * s + oy); c.stroke(); } }
+    if (polit && M.paths && M.paths.length) { c.lineWidth = Math.max(1.2, s * 0.1); c.lineCap = 'round'; c.lineJoin = 'round'; for (const pa of M.paths) { const n = w.nations[pa.o]; c.strokeStyle = n ? (L === 'political' || s > 5 ? `rgba(${n.rgb[0]},${n.rgb[1]},${n.rgb[2]},.95)` : 'rgba(255,255,255,.4)') : 'rgba(255,255,255,.3)'; c.beginPath(); pa.pts.forEach((q, k) => { const X = q[0] * s + ox, Y = q[1] * s + oy; k ? c.lineTo(X, Y) : c.moveTo(X, Y); }); if (pa.closed) c.closePath(); c.stroke(); } }
     // buildings
     const k = s / TILE, tt = performance.now();
     for (const b of w.buildings) { if (!b.type || !vis(b.x, b.y)) continue; const px = b.x * s + ox + s / 2, py = b.y * s + oy + s / 2;

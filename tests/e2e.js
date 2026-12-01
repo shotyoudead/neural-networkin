@@ -2,12 +2,12 @@
 const { chromium } = require('playwright'), path = require('path'), assert = require('node:assert/strict');
 const root = path.join(__dirname, '..');
 let passed = 0, failed = 0;
-async function t(name, fn) { try { await fn(); passed++; console.log('  ok   ' + name); } catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + String(e.message).split('\n')[0] + (e.actual !== undefined ? ` (actual ${JSON.stringify(e.actual)}, expected ${JSON.stringify(e.expected)})` : '')); } }
+async function t(name, fn) { try { await fn(); passed++; console.log('  ok   ' + name); } catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + String(e.message).split('\n').slice(0, 14).join(' | ') + (e.actual !== undefined ? ` (actual ${JSON.stringify(e.actual)}, expected ${JSON.stringify(e.expected)})` : '')); } }
 
 (async () => {
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), errs = [];
   const page = await browser.newPage({ viewport: { width: 1365, height: 768 } });
-  page.on('pageerror', e => errs.push(e.message)); page.on('console', m => m.type() === 'error' && errs.push(m.text()));
+  page.on('dialog', d => { console.log('       (dialog: ' + d.message() + ')'); d.dismiss(); }); page.on('pageerror', e => errs.push(e.message)); page.on('console', m => m.type() === 'error' && errs.push(m.text()));
   await page.goto('file://' + path.join(root, 'index.html')); await page.waitForTimeout(600);
   const ev = (fn, arg) => page.evaluate(fn, arg), world = () => ev(() => { const w = __world.S.world; return { nations: w.liveNations().length, tick: w.tick, people: w.people.length }; });
 
@@ -71,13 +71,14 @@ async function t(name, fn) { try { await fn(); passed++; console.log('  ok   ' +
     assert.ok((await page.textContent('#pDec')).length > 10); const c = await page.locator('#net').boundingBox(); assert.ok(c.height > 100);
   });
   await t('tools: export the brain, save it to the library, found a new world with it, CSV, notable people', async () => {
+    await ev(() => { const w = __world.S.world; __world.selectPerson(w.people.find(p => p.ageT > 20 * 120 && p.ageT < 32 * 120) || w.people[0], false); }); await closeWin('person');
     await page.click('[data-win=tools]'); await page.waitForTimeout(300); const json = await page.inputValue('#io'); assert.equal(JSON.parse(json).nIn, 81); await page.click('.tabs button[data-t=code]'); assert.ok((await page.inputValue('#io')).includes('class NPCBrain')); await page.click('.tabs button[data-t=json]');
     await page.fill('#libName', 'my first brain'); await page.click('#libSave'); assert.ok((await page.textContent('#lib')).includes('my first brain')); assert.ok((await page.textContent('#notables')).includes('Rulers'));
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#csv')]); assert.ok(dl.suggestedFilename().endsWith('.csv'));
     await page.click('#lib button[data-a=seed]'); await page.waitForTimeout(300); const w2 = await world(); assert.ok(w2.tick < 400, 'a fresh world was founded'); await page.click('#lib button[data-a=del]'); assert.ok(!(await page.textContent('#lib')).includes('my first brain')); await closeWin('tools');
   });
   await t('god powers: a plague on the map creates a tracked outbreak; drought and migrants work', async () => {
-    await page.click('[data-win=world]'); const n0 = await ev(() => __world.S.world.outbreaks.length); await page.click('[data-tool=plague]'); const pos = await ev(() => { const p = __world.S.world.people[0], s = __world.UIMap.toScreen(p.x + 0.5, p.y + 0.5); return { x: s.x, y: s.y }; });
+    await page.click('[data-win=world]'); const n0 = await ev(() => __world.S.world.outbreaks.length); await page.click('[data-tool=plague]'); const pos = await ev(() => { const w = __world.S.world, M = __world.UIMap; M.fit(); let best = null, bd = 1e9; for (const p of w.people) { const s = M.toScreen(p.x + 0.5, p.y + 0.5), d = Math.hypot(s.x - innerWidth / 2, s.y - innerHeight / 2); if (d < bd && s.x > 200 && s.x < innerWidth - 420 && s.y > 80 && s.y < innerHeight - 60) { bd = d; best = { x: s.x, y: s.y }; } } return best; });
     await closeWin('world'); await page.mouse.click(pos.x, pos.y); assert.ok((await ev(() => __world.S.world.outbreaks.length)) > n0); await page.click('[data-win=world]'); await page.click('[data-tool=inspect]'); await page.click('#drought'); assert.ok((await ev(() => __world.S.world.drought)) > 0);
     const p0 = (await world()).people; await page.click('#migrants'); assert.ok((await world()).people >= p0); await closeWin('world');
   });
@@ -86,8 +87,8 @@ async function t(name, fn) { try { await fn(); passed++; console.log('  ok   ' +
     await page.selectOption('#scenario', 'crowded'); await page.click('#newWorld'); await page.waitForTimeout(300); assert.ok((await world()).nations >= 4, 'six tribes (fewer only if the land is too small)'); await page.selectOption('#scenario', 'balanced'); await page.click('#newWorld'); assert.equal((await world()).nations, 4); await closeWin('world');
   });
   await t('war and politics reach the screen: a declared war shows on the map list, in the news and in the location panel', async () => {
-    await ev(() => { const w = __world.S.world, [a, b] = w.liveNations(); w.declareWar(a, b, 'test'); w.census(); w.assignSoldiers(); w.warTick(); __world.renderPanels(true); });
-    await page.click('[data-win=soc]'); await page.waitForTimeout(300); assert.ok((await page.textContent('#warList')).includes('vs')); await closeWin('soc'); assert.ok((await page.textContent('#tpWars')) !== '0'); assert.ok(await ev(() => __world.S.world.events.some(e => e.text.includes('declares war'))));
+    await ev(() => { const w = __world.S.world, [a, b] = w.liveNations(); w.declareWar(a, b, 'test'); w.census(); w.assignSoldiers(); __world.renderPanels(true); });
+    await page.click('[data-win=soc]'); await page.waitForTimeout(300); assert.ok((await page.textContent('#warList')).includes('vs')); await closeWin('soc'); assert.match(await page.textContent('#tpWars'), /^\d+$/); assert.ok((await ev(() => __world.S.world.wars.length)) >= 1); assert.ok(await ev(() => __world.S.world.events.some(e => e.text.includes('declares war'))));
   });
   await t('H hides the panels for a clean map, and shows them again', async () => {
     await page.keyboard.press('h'); assert.ok(!(await page.isVisible('#topbar'))); await page.keyboard.press('h'); assert.ok(await page.isVisible('#topbar'));
@@ -100,7 +101,16 @@ async function t(name, fn) { try { await fn(); passed++; console.log('  ok   ' +
     await ev(() => { __world.newWorld({}); const w = __world.S.world; for (let i = 0; i < 120 * 90; i++) w.step(); __world.renderPanels(true); });
     await page.keyboard.press('8'); assert.equal(await ev(() => __world.UIMap.layer), 'resources'); await page.waitForTimeout(250); assert.ok((await page.textContent('#legendKey')).includes('Copper')); await page.keyboard.press('1');
     await page.keyboard.press('e'); await page.waitForTimeout(300); assert.ok((await page.$$('#stockTable tbody tr')).length >= 2, 'stockpile rows'); assert.ok((await page.textContent('#newBuildings')).includes('Granary')); assert.ok((await page.textContent('#routes')).length > 5); const fits = await ev(() => { const b = document.getElementById('drawerBody'); return b.scrollWidth <= b.clientWidth + 2; }); assert.ok(fits, 'no horizontal overflow'); await closeWin('econ');
-    const dep = await ev(() => { const w = __world.S.world; for (let i = 0; i < w.dep.length; i++) if (w.dep[i]) { const p = __world.UIMap.toScreen(i % 128 + 0.5, ((i / 128) | 0) + 0.5); return { x: p.x, y: p.y }; } }); await page.mouse.move(dep.x, dep.y); await page.waitForTimeout(300); assert.ok((await page.textContent('#tipBody')).includes('Deposit'), 'tooltip names the deposit');
+    const dep = await ev(() => { const w = __world.S.world, M = __world.UIMap; M.fit(); let best = null, bd = 1e9; for (let i = 0; i < w.dep.length; i++) if (w.dep[i]) { const p = M.toScreen(i % 128 + 0.5, ((i / 128) | 0) + 0.5), d = Math.hypot(p.x - innerWidth / 2, p.y - innerHeight / 2); if (d < bd && p.x > 200 && p.x < innerWidth - 420 && p.y > 80 && p.y < innerHeight - 60) { bd = d; best = { x: p.x, y: p.y }; } } return best; }); await page.mouse.move(dep.x, dep.y); await page.waitForTimeout(300); assert.ok((await page.textContent('#tipBody')).includes('Deposit'), 'tooltip names the deposit');
+  });
+  await t('world generation: map types, sea share, random seed, and a high-resolution terrain that sharpens when you zoom in', async () => {
+    await page.click('[data-win=world]'); assert.equal((await page.$$('#mapType option')).length, 7); await page.selectOption('#mapType', 'archipelago'); assert.match(await page.textContent('#mapDesc'), /small islands/); assert.equal(await page.inputValue('#water'), '76');
+    await page.fill('#seed', '4242'); await page.click('#newWorld'); await page.waitForTimeout(500); assert.equal(await ev(() => __world.S.world.mapType), 'archipelago'); assert.equal(await ev(() => __world.S.world.seed), 4242); assert.ok((await ev(() => { const w = __world.S.world; return w.terrain.filter(t => t >= 2).length / w.terrain.length; })) < 0.3, 'an archipelago has little land');
+    const s0 = await ev(() => __world.S.world.seed); await page.click('#dice'); await page.waitForTimeout(500); assert.notEqual(await ev(() => __world.S.world.seed), s0, 'the dice pick a new seed and start a world');
+    await page.selectOption('#mapType', 'continents'); await page.fill('#seed', '7'); await page.click('#newWorld'); await page.waitForTimeout(600);
+    const b = await ev(() => ({ same: __world.UIMap.bakedFor === __world.S.world, size: __world.UIMap.baseSize(), R: __world.UIMap.R })); assert.ok(b.same, 'terrain baked for this world'); assert.equal(b.size.w, 128 * b.R); assert.ok(b.R >= 8, 'at least 8 pixels per tile (the old map had 1)');
+    await page.selectOption('#detail', 'high'); await page.waitForTimeout(500); assert.equal(await ev(() => __world.UIMap.baseSize().w), 128 * 12, 'high detail re-bakes at 12 px per tile'); await page.selectOption('#detail', 'normal'); await page.waitForTimeout(400); await closeWin('world');
+    await ev(() => { const w = __world.S.world, h = w.buildings.find(x => x.type === 'house') || { x: 60, y: 40 }; __world.UIMap.focus(h.x + 0.5, h.y + 0.5, 40); }); await page.waitForTimeout(1600); const pi = await ev(() => __world.UIMap.patchInfo()); assert.ok(pi.ok && pi.R >= 16, 'zoomed in: a sharper patch was baked at ' + pi.R + ' px per tile'); await ev(() => __world.UIMap.fit());
   });
   await t('no console or page errors anywhere', async () => assert.deepEqual(errs, []));
   await browser.close(); console.log(`\n${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);

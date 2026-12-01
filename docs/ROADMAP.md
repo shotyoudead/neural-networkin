@@ -19,6 +19,12 @@ Data-driven content that reuses existing rules, so it was the fastest way to add
 - ✅ **Trade routes** between nations that share a border or both have ports: surplus metals flow to nations that lack them, with prices, tariffs set by rulers, and embargoes by hostile rulers (Economy panel).
 - ☐ Still open: tamed animals as map entities, bridges, per-nation prices for food, wood and stone.
 
+## World generation overhaul ✅
+- ✅ New generator with 7 map types, sea-share slider, numeric/random seed, climate, 9 biomes, rivers and lakes (`js/worldgen.js`).
+- ✅ High-resolution terrain renderer: 8 px/tile baked (4/8/12 selectable), smooth coasts, hillshading, snow, canopy and rock texture; zoom-in patch up to 32 px/tile.
+- ✅ Smoothed territory borders, overlays clipped to the land.
+- ☐ Next: ships so separate islands can meet; a bigger simulation grid (the sim is still 128 x 84 tiles; resolution here is visual); erosion and volcanic islands; a map preview before starting a world.
+
 ## Content pack 3 — "Culture and belief"
 - ☐ Per-nation beliefs, taboos, traditions, festivals, art and music styles.
 - ☐ Religion that spreads, splits into sects, and causes unity, schisms or holy wars; priests as a social class.

@@ -100,6 +100,12 @@
       this.terrain = A(Uint8Array, N); this.bType = A(Uint8Array, N);
       const food = this.food = A(Float32Array, N), fmax = this.foodMax = new Float32Array(N), wood = this.wood = A(Float32Array, N), wmax = this.woodMax = new Float32Array(N);
       const stone = this.stone = A(Float32Array, N), smax = this.stoneMax = new Float32Array(N); this.farm = new Uint8Array(N);
+      const WG = globalThis.WorldGen;
+      if (WG && !this.opts.legacyTerrain) {                                                  // the world generator (js/worldgen.js): map types, climate, biomes, rivers, lakes
+        const g = WG.generate({ seed: s, mapType: this.opts.mapType, water: this.opts.water }), fm = this.opts.foodMult || 1;
+        this.terrain.set(g.terrain); this.biome = g.biome; this.river = g.river; this.elev = g.elev; this.sea = g.sea; this.mapType = g.type; this.climate = { temp: g.temp, moist: g.moist }; fmax.set(g.fmax); wmax.set(g.wmax); smax.set(g.smax);
+        for (let i = 0; i < N; i++) { fmax[i] *= fm; const r = hash(i % W, (i / W) | 0, s + 5); food[i] = fmax[i] * (0.6 + 0.4 * r); wood[i] = wmax[i] * 0.8; stone[i] = smax[i]; } return;
+      }
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         const i = y * W + x, nx = x / W * 2 - 1, ny = y / H * 2 - 1;
         const e = fbm(x / 14, y / 14, s) * 1.15 - 0.45 * Math.pow(Math.hypot(nx, ny * 1.15), 2.2) + 0.12, m = fbm(x / 11 + 40, y / 11 + 40, s + 99);

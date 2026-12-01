@@ -1,6 +1,6 @@
 // Content pack 2: deposits, buildings, jobs, production chains, trade routes.
 const { test } = require('node:test'), assert = require('node:assert/strict'), path = require('path'), fs = require('fs');
-['nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js', 'civ_gov.js', 'civ_war.js', 'civ_events.js', 'civ_resources.js'].forEach(f => require(path.join(__dirname, '..', '..', 'js', f)));
+['worldgen.js', 'nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js', 'civ_gov.js', 'civ_war.js', 'civ_events.js', 'civ_resources.js'].forEach(f => require(path.join(__dirname, '..', '..', 'js', f)));
 const { Civ, Brain } = globalThis, YEAR = Civ.YEAR, FOUNDERS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'founders.js'), 'utf8').match(/CIV_FOUNDERS = (.*);/s)[1]);
 const mk = (o = {}) => new Civ.World(Object.assign({ seed: 21, nations: 2, noEvents: true, brains: Array.from({ length: 60 }, (_, i) => Brain.fromJSON(FOUNDERS[i % FOUNDERS.length])) }, o));
 const know = (w, ...ids) => { for (const id of ids) { const inv = Civ.INVENTIONS.find(i => i.id === id); w.invSet.add(id); w.inventions.push({ id, name: inv.name, day: 0, year: 0 }); [].concat(inv.can || []).forEach(k => { w.can[k] = true; }); } };
@@ -18,7 +18,7 @@ test('inventions open the new buildings; new jobs and wages exist', () => {
   assert.equal(w.wage({ job: 'priest' }), 0.3); assert.equal(w.wage({ job: 'farmer' }), 0.5); assert.equal(w.jobCode({ job: 'priest' }), 0.55, 'old brains see a neutral job code'); assert.ok(w.mods.war > 0, 'metal and gunpowder raise war strength');
 });
 test('mines open on known deposits, produce, and run dry', () => {
-  const w = mk(); know(w, 'copper', 'pottery', 'cooking'); grow(w, 12); const mines = w.buildings.filter(b => b.type === 'mine'); assert.ok(mines.length >= 1, 'a mine was built'); for (const m of mines) { assert.ok(m.dep >= 1 && w.dep[m.y * Civ.W + m.x] === m.dep, 'on a deposit'); assert.equal(w.owner[m.y * Civ.W + m.x], m.nation, 'inside own land'); }
+  const w = mk(); know(w, 'copper', 'pottery', 'cooking'); grow(w, 12); const mines = w.buildings.filter(b => b.type === 'mine'); assert.ok(mines.length >= 1, 'a mine was built'); w.updateTerritory(); for (const m of mines) { assert.ok(m.dep >= 1 && w.dep[m.y * Civ.W + m.x] === m.dep, 'on a deposit'); assert.equal(w.owner[m.y * Civ.W + m.x], m.nation, 'inside own land'); }
   w.staffWorks(); const nat = w.nations[mines[0].nation]; assert.ok(w.people.filter(p => p.job === 'miner' && p.nation === nat.id).length >= 1, 'miners hired'); const s0 = nat.stock[Civ.DEPOSITS[mines[0].dep].id]; w.staffedFrac = () => 1; for (let i = 0; i < 20; i++) w.dailyResources(); assert.ok(nat.stock[Civ.DEPOSITS[mines[0].dep].id] > s0 || nat.income.sales > 0, 'ore flows');
   const m = mines[0], i = m.y * Civ.W + m.x; w.depAmt[i] = 0.4; w.dailyResources(); assert.equal(m.type, null, 'exhausted mine closes'); assert.equal(w.dep[i], 0); assert.ok(finite(w));
 });

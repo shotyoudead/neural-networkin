@@ -34,8 +34,8 @@
     });
   }
   function newWorld(spec = {}) {
-    const sc = SCENARIOS[spec.scenario || S.scenario] || SCENARIOS.balanced, N = spec.nations || +$('nats').value || sc.nations, seed = spec.seed || +$('seed').value || 7;
-    const w = new Civ.World(Object.assign({ seed, nations: N, brains: makeBrains((sc.opts.startK ? 30 : 14) * N, spec.brainJson) }, sc.opts));
+    const sc = SCENARIOS[spec.scenario || S.scenario] || SCENARIOS.balanced, N = spec.nations || +$('nats').value || sc.nations, seed = spec.seed || +$('seed').value || 7, mapType = spec.mapType || $('mapType').value || 'continents', water = spec.water != null ? spec.water : +$('water').value / 100;
+    const w = new Civ.World(Object.assign({ seed, nations: N, mapType, water, brains: makeBrains((sc.opts.startK ? 30 : 14) * N, spec.brainJson) }, sc.opts));
     S.world = w; S.sel = null; S.pin = null; S.natSel = 0; S.logN = 0; S.pending = []; S.talkSeen = 0; S.acc = 0; S.dictKey = ''; $('log').innerHTML = ''; $('days').innerHTML = ''; $('toasts').innerHTML = ''; $('banner').style.display = 'none';
     w.onDay = rep => { S.pending.push(rep); };
     w.log(`${N} tribe${N > 1 ? 's' : ''} begin${N > 1 ? '' : 's'}: ${w.liveNations().map(n => n.name).join(', ')}. They have no words yet. The Stone Age dawns.`, 'era');
@@ -289,7 +289,14 @@
   $('layer').innerHTML = UIMap.layers.map(l => `<option value="${l[0]}">${l[1]}</option>`).join(''); $('layer').onchange = () => setLayer($('layer').value);
   $('scenario').innerHTML = Object.entries(SCENARIOS).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('');
   $('scenario').onchange = () => { S.scenario = $('scenario').value; const sc = SCENARIOS[S.scenario]; $('nats').value = sc.nations; $('natsV').textContent = sc.nations; $('scenarioDesc').textContent = sc.desc; };
-  $('nats').oninput = () => { $('natsV').textContent = $('nats').value; }; $('seed').oninput = () => { $('seedV').textContent = $('seed').value; }; $('scenario').onchange(); $('seed').oninput();
+  $('nats').oninput = () => { $('natsV').textContent = $('nats').value; }; $('seed').oninput = () => { $('seedV').textContent = ''; }; $('scenario').onchange(); $('seed').oninput();
+  const WG = G.WorldGen; if (WG) {                                                         // world generator controls
+    $('mapType').innerHTML = Object.entries(WG.TYPES).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('');
+    $('mapType').onchange = () => { const t = WG.TYPES[$('mapType').value]; $('water').value = Math.round(t.water * 100); $('waterV').textContent = $('water').value + '%'; $('mapDesc').textContent = t.desc; };
+    $('water').oninput = () => { $('waterV').textContent = $('water').value + '%'; }; $('mapType').onchange();
+  }
+  $('dice').onclick = () => { $('seed').value = 1 + Math.floor(Math.random() * 99999); newWorld(); };
+  $('detail').onchange = () => UIMap.setDetail($('detail').value);
   $('newWorld').onclick = $('again').onclick = () => newWorld();
   document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { S.tool = b.dataset.tool; document.querySelectorAll('[data-tool]').forEach(x => x.classList.toggle('on', x === b)); UIMap.canvas.style.cursor = S.tool === 'inspect' ? '' : 'crosshair'; });
   $('drought').onclick = () => { S.world.drought = 150; S.world.log('The gods send a drought', 'bad'); }; $('migrants').onclick = () => { S.world.migrants(10); S.world.log('Ten migrants arrive', 'pop'); };
@@ -316,6 +323,8 @@
   // ---------- windows
   document.querySelectorAll('#sources section').forEach(sec => Win.make(sec.dataset.win, sec.dataset.title, sec, { w: +sec.dataset.w }));
   document.querySelectorAll('#rail button').forEach(b => b.onclick = () => Win.toggle(b.dataset.win)); $('ticker').onclick = () => Win.open('news'); $('helpBtn').onclick = () => $('help').classList.toggle('on'); Win.onOpen = id => { renderPanels(true); if (id === 'tools') refreshIO(); };
+  // panels re-render every few frames: skip writes that would not change anything, so buttons and rows are never replaced under the cursor
+  { const d = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML'); document.querySelectorAll('#drawerBody [id]').forEach(el => Object.defineProperty(el, 'innerHTML', { get() { return d.get.call(this); }, set(v) { v = String(v); if (this.__h !== v) { this.__h = v; d.set.call(this, v); } }, configurable: true })); }
   UIMap.init($('map'), S); (G.Kernels ? G.Kernels.ready : Promise.resolve()).then(() => { newWorld(); requestAnimationFrame(frame); });   // the Rust kernels compile asynchronously in browsers
   G.__world = { S, newWorld, renderPanels, playWord, UIMap, Win, SCENARIOS, selectPerson };
 })(window);

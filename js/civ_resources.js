@@ -77,9 +77,9 @@
         }
       }
     },
-    depositSite(nat, k) {                      // closest known deposit tile of this kind on the nation's land, preferring tiles near its capital
+    depositSite(nat, k) {                      // closest known deposit tile of this kind on the nation's land or free land within 18 tiles of its capital (a mine claims the ground around it)
       let best = null, bd = 1e9; const cap = nat.capital;
-      for (let i = 0; i < W * H; i++) { if (this.dep[i] !== k || this.depAmt[i] <= 5 || this.bGrid[i] >= 0 || this.owner[i] !== nat.id) continue; const x = i % W, y = (i / W) | 0, d = Math.hypot(x - cap.x, y - cap.y); if (d < bd) { bd = d; best = { x, y }; } }
+      for (let i = 0; i < W * H; i++) { if (this.dep[i] !== k || this.depAmt[i] <= 5 || this.bGrid[i] >= 0 || (this.owner[i] !== nat.id && this.owner[i] !== 0)) continue; const x = i % W, y = (i / W) | 0, d = Math.hypot(x - cap.x, y - cap.y); if (d > 18) continue; if (d < bd) { bd = d; best = { x, y }; } }
       return best;
     },
     coastSite(nat) {
