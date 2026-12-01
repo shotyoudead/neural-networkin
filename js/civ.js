@@ -5,6 +5,7 @@
 (function (G) {
   const { Brain } = G;
   const W = 128, H = 84, TPD = 8, DPY = 15, YEAR = TPD * DPY, R = 7, POPCAP = [260, 300, 360, 430, 520, 620, 740], MAXPOP = POPCAP[0];   // a day is 8 ticks (3 hours each); a year is 15 days
+  const btypeCode = t => t === 'hospital' ? 1 : t === 'market' ? 2 : (t === 'house' || t === 'fire') ? 3 : 4;   // for the tile-scan kernel
   const T = { DEEP: 0, WATER: 1, SAND: 2, GRASS: 3, FOREST: 4, HILL: 5, MOUNT: 6 };
   const SPEED = [0, 0.45, 0.9, 1, 0.7, 0.6, 0.35];
   const ERAS = [
@@ -70,7 +71,7 @@
       this.births = 0; this.deaths = { starve: 0, cold: 0, age: 0, disease: 0, accident: 0, childbirth: 0, infant: 0, violence: 0, war: 0, other: 0 };
       this.eaten = 0; this.built = 0; this.shares = 0; this.taught = 0; this.drought = 0; this.crimes = 0; this.arrests = 0; this.thefts = 0; this.murders = 0; this.crimeYear = 0; this.accidents = 0; this.hospitalVisits = 0; this.couples = 0;
       this.firsts = {}; this.milestone = 100; this.recentStarve = 0; this.hasPolice = false; this.staffed = 0; this.doctors = 0; this.officers = 0; this.nations = [null]; this.owner = new Uint8Array(W * H); this.totals = { terror: 0, overthrows: 0, dictators: 0, civilwars: 0, wars: 0, warDead: 0 }; this.wars = [];
-      this.genTerrain(); this.bGrid = new Int16Array(W * H).fill(-1); if (this.initSystems) this.initSystems();
+      this.genTerrain(); this.bGrid = new Int16Array(W * H).fill(-1); this._kOff = this.kernelSetup(); if (this.initSystems) this.initSystems();
       const brains = o.brains || Array.from({ length: o.founders || 30 }, () => new Brain(N_IN, [24, 16], N_OUT, false));
       this.placeFounders(brains); this.sample();
     }
@@ -95,9 +96,10 @@
     gauss() { const u = this.R() || 1e-9, v = this.R(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 
     genTerrain() {
-      const s = this.seed, N = W * H; this.terrain = new Uint8Array(N);
-      const food = this.food = new Float32Array(N), fmax = this.foodMax = new Float32Array(N), wood = this.wood = new Float32Array(N), wmax = this.woodMax = new Float32Array(N);
-      const stone = this.stone = new Float32Array(N), smax = this.stoneMax = new Float32Array(N); this.farm = new Uint8Array(N);
+      const s = this.seed, N = W * H, K = globalThis.Kernels, A = K ? (T, n) => K.array(T, n, this) : (T, n) => new T(n);   // the arrays the Rust kernels read live in wasm memory
+      this.terrain = A(Uint8Array, N); this.bType = A(Uint8Array, N);
+      const food = this.food = A(Float32Array, N), fmax = this.foodMax = new Float32Array(N), wood = this.wood = A(Float32Array, N), wmax = this.woodMax = new Float32Array(N);
+      const stone = this.stone = A(Float32Array, N), smax = this.stoneMax = new Float32Array(N); this.farm = new Uint8Array(N);
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         const i = y * W + x, nx = x / W * 2 - 1, ny = y / H * 2 - 1;
         const e = fbm(x / 14, y / 14, s) * 1.15 - 0.45 * Math.pow(Math.hypot(nx, ny * 1.15), 2.2) + 0.12, m = fbm(x / 11 + 40, y / 11 + 40, s + 99);
@@ -123,7 +125,7 @@
       const nm = SYL[(rr() * 16) | 0] + SYL[(rr() * 16) | 0];
       const p = { id: this.nextId++, brain, x, y, female: o.female !== undefined ? o.female : rr() < 0.5, ageT: (o.ageY || 0) * YEAR, age0: (o.ageY || 0) * YEAR, hunger: 0.2, energy: 1, health: 1, f: 0, w: 0, s: 0,
         home: -1, tr, pers, gen: o.gen || 0, mother: o.mother || null, father: o.father || null, alive: true, act: 0, cd: 0, kids: 0, builtN: 0, eatenN: 0, bornT: this.tick, mx: 0, my: 0,
-        fatigue: 0, coin: 0, occ: null, shel: false, scan: null, foodPos: null, woodPos: null, stonePos: null, gF: 0, gW: 0, gS: 0, lastHit: null, shared: 0, taughtN: 0, teachCd: 0, plots: 0, nation: o.nation || 1, office: null, soldier: false, cause: null, detail: null, cured: 0, unpaid: 0, disease: -1, immune: -1, lex: new Map(), hint: null, heardT: -99, cnt: { forage: 0, hunt: 0, chop: 0, mine: 0, build: 0, teach: 0, trade: 0, talk: 0 }, joy: 0.6, stress: 0.15, anger: 0, grief: 0, sick: 0, injury: 0, preg: 0, dadRef: null, partner: null, bonds: new Map(), foes: new Set(), rep: 0.5, job: null, jail: 0, wanted: 0, crimes: 0, record: 0, story: [], ranked: [0, 0, 0], risk: '', mood: 'Content',
+        fatigue: 0, coin: 0, occ: null, shel: false, scan: null, foodPos: null, woodPos: null, stonePos: null, gF: 0, gW: 0, gS: 0, lastHit: null, shared: 0, taughtN: 0, teachCd: 0, plots: 0, nation: o.nation || 1, office: null, soldier: false, cause: null, detail: null, cured: 0, unpaid: 0, disease: -1, immune: -1, lex: new Map(), hint: null, heardT: -99, cnt: { forage: 0, hunt: 0, chop: 0, mine: 0, build: 0, teach: 0, trade: 0, talk: 0 }, joy: 0.6, stress: 0.15, anger: 0, grief: 0, sick: 0, injury: 0, preg: 0, dadRef: null, partner: null, bonds: new Map(), foes: new Set(), ni: -1, rep: 0.5, job: null, jail: 0, wanted: 0, crimes: 0, record: 0, story: [], ranked: [0, 0, 0], risk: '', mood: 'Content',
         inp: new Float32Array(N_IN), out: new Float32Array(N_OUT), name: nm[0].toUpperCase() + nm.slice(1) };
       p.story.push(`Born in year ${Math.floor(this.year)}${o.mother ? ' to ' + o.mother.name + (o.father ? ' and ' + o.father.name : '') : ''}`);
       this.people.push(p); this.byId.set(p.id, p); return p;
@@ -132,10 +134,10 @@
     first(key, text, kind) { if (!this.firsts[key]) { this.firsts[key] = this.year; this.log(text, kind || 'first'); } }
     tileAt(x, y) { return clamp(Math.round(y), 0, H - 1) * W + clamp(Math.round(x), 0, W - 1); }
     story(p, text) { p.story.push(`Y${Math.floor(this.year)}: ${text}`); if (p.story.length > 14) p.story.splice(1, 1); }
-    placeBuilding(type, x, y, tier, nation) { const i = this.tileAt(x, y), b = { id: this.buildings.length, x: i % W, y: (i / W) | 0, type, tier, occ: 0, used: 0, owner: 0, nation: nation || 1, born: this.tick }; this.buildings.push(b); this.bGrid[i] = b.id; this.built++; this.tally('built'); return b; }
+    placeBuilding(type, x, y, tier, nation) { const i = this.tileAt(x, y), b = { id: this.buildings.length, x: i % W, y: (i / W) | 0, type, tier, occ: 0, used: 0, owner: 0, nation: nation || 1, born: this.tick }; this.buildings.push(b); this.bGrid[i] = b.id; this.bType[i] = btypeCode(type); this.built++; this.tally('built'); return b; }
     buildAt(p, type, tier) {
       const i = this.tileAt(p.x, p.y), b = { id: this.buildings.length, x: i % W, y: (i / W) | 0, type, tier, occ: 0, used: 0, owner: p.id, nation: p.nation, born: this.tick };
-      this.buildings.push(b); this.bGrid[i] = b.id; this.built++; p.builtN++; this.tally('built'); return b;
+      this.buildings.push(b); this.bGrid[i] = b.id; this.bType[i] = btypeCode(type); this.built++; p.builtN++; this.tally('built'); return b;
     }
     // ---- relationships
     bond(p, o, d) { if (p === o) return; const v = clamp((p.bonds.get(o.id) || 0) + d, -1, 1); p.bonds.set(o.id, v); if (v < -0.3) p.foes.add(o.id); else if (p.foes.size) p.foes.delete(o.id);
@@ -147,12 +149,29 @@
     count(type) { let n = 0; for (const b of this.buildings) if (b.type === type) n++; return n; }
 
     // ---- sensing
+    kPrepare() {                                                                             // snapshot positions for the Rust neighbour grid (once per tick)
+      const o = this._kOff, P = this.people, n = P.length; o.n = 0; if (n > o.cap) return;
+      const lo = 14 * YEAR, hi = 50 * YEAR;
+      for (let i = 0; i < n; i++) { const q = P[i]; q.ni = i; o.xs[i] = q.x; o.ys[i] = q.y; o.fl[i] = (q.female ? 1 : 0) | (q.ageT > lo && q.ageT < hi && !q.preg ? 2 : 0) | (q.cd === 0 ? 4 : 0) | (q.wanted > 0 ? 8 : 0) | (q.sick > 0.25 || q.injury > 0.3 ? 16 : 0); }
+      const K = globalThis.Kernels; if (K.x.neigh_build(n, K.offset(o.xs), K.offset(o.ys), K.offset(o.fl))) o.n = n;
+    }
+    kernelSetup() {                                                                          // offsets of the shared arrays for the Rust tile-scan kernel (null: pure-JS path)
+      const K = globalThis.Kernels; if (!K || !K.ok || !K.enabled) return null;
+      const f = K.offset(this.food), w = K.offset(this.wood), s = K.offset(this.stone), t = K.offset(this.terrain), b = K.offset(this.bType), out = K.alloc(24 * 8, this);
+      if (!f || !w || !s || !t || !b || !out) return null; const CAP = 4096, xs = K.array(Float64Array, CAP, this), ys = K.array(Float64Array, CAP, this), fl = K.array(Uint8Array, CAP, this), nout = K.alloc(14 * 8, this);
+      if (!K.offset(xs) || !K.offset(ys) || !K.offset(fl) || !nout) return null;
+      return { food: f, wood: w, stone: s, terr: t, bt: b, out, ov: new Float64Array(K.mem.buffer, out, 24), xs, ys, fl, cap: CAP, n: 0, nout, nv: new Float64Array(K.mem.buffer, nout, 14) };
+    }
     sense(p, grid) {
+      const KO = globalThis.Kernels && globalThis.Kernels.ok && globalThis.Kernels.enabled ? globalThis.Kernels : null;
       const inp = p.inp, px = clamp(Math.round(p.x), 0, W - 1), py = clamp(Math.round(p.y), 0, H - 1), t0 = py * W + px;
       let bf = 1e9, fx = 0, fy = 0, fa = 0, bw = 1e9, wx = 0, wy = 0, wa = 0, bs = 1e9, sx = 0, sy = 0, sa = 0, bq = 1e9, qx = 0, qy = 0, bb = 1e9, hx = 0, hy = 0, hs = 0, bh = 1e9, hox = 0, hoy = 0, hop = 0, bm = 1e9, mkx = 0, mky = 0, mkp = 0;
       // the tile scan (resources, water, buildings) is cached per person: it only changes when they move or resources regrow
       const sc = p.scan || (p.scan = new Array(33).fill(0));
       if (!(sc[32] === 1 && this.tick - sc[0] <= 8 && Math.abs(sc[1] - p.x) < 1.5 && Math.abs(sc[2] - p.y) < 1.5)) {
+      if (KO && this._kOff) { const o = this._kOff; KO.x.scan_tiles(o.food, o.wood, o.stone, o.terr, o.bt, W, H, px, py, R, 52, o.out); const q = o.ov;
+        bf = q[0]; fx = q[1]; fy = q[2]; fa = q[3]; bw = q[4]; wx = q[5]; wy = q[6]; wa = q[7]; bs = q[8]; sx = q[9]; sy = q[10]; sa = q[11]; bq = q[12]; qx = q[13]; qy = q[14]; bb = q[15]; hx = q[16]; hy = q[17]; hs = bb < 1e8 ? 1 : 0; bh = q[18]; hox = q[19]; hoy = q[20]; hop = bh < 1e8 ? 1 : 0; bm = q[21]; mkx = q[22]; mky = q[23]; mkp = bm < 1e8 ? 1 : 0;
+      } else {
       for (let dy = -R; dy <= R; dy++) { const y = py + dy; if (y < 0 || y >= H) continue;
         for (let dx = -R; dx <= R; dx++) { const x = px + dx; if (x < 0 || x >= W) continue; const d2 = dx * dx + dy * dy; if (d2 > 52) continue; const i = y * W + x;
           if (this.food[i] > 0.5 && d2 < bf) { bf = d2; fx = dx; fy = dy; fa = this.food[i]; }
@@ -163,6 +182,7 @@
             if (B.type === 'hospital' && d2 < bh) { bh = d2; hox = dx; hoy = dy; hop = 1; }
             else if (B.type === 'market' && d2 < bm) { bm = d2; mkx = dx; mky = dy; mkp = 1; }
             else if ((B.type === 'house' || B.type === 'fire') && d2 < bb) { bb = d2; hx = dx; hy = dy; hs = 1; } } } }
+      }
         sc[0] = this.tick; sc[1] = p.x; sc[2] = p.y; sc[3] = px; sc[4] = py; sc[5] = bf; sc[6] = fx; sc[7] = fy; sc[8] = fa; sc[9] = bw; sc[10] = wx; sc[11] = wy; sc[12] = wa; sc[13] = bs; sc[14] = sx; sc[15] = sy; sc[16] = sa; sc[17] = bq; sc[18] = qx; sc[19] = qy;
         sc[20] = hs; sc[21] = hx; sc[22] = hy; sc[23] = hop; sc[24] = hox; sc[25] = hoy; sc[26] = mkp; sc[27] = mkx; sc[28] = mky; sc[29] = bb; sc[30] = bh; sc[31] = bm; sc[32] = 1;
       } else {
@@ -177,7 +197,14 @@
       inp[12] = fx / R; inp[13] = fy / R; inp[14] = Math.min(1, fa / 6); inp[15] = wx / R; inp[16] = wy / R; inp[17] = Math.min(1, wa / 10); inp[18] = sx / R; inp[19] = sy / R; inp[20] = Math.min(1, sa / 10);
       inp[21] = qx / R; inp[22] = qy / R; inp[23] = bq < 1e8 ? 1 : 0;
       let pd = 1e9, pxo = 0, pyo = 0, md = 1e9, mxo = 0, myo = 0, mok = 0, crowd = 0, td = 1e9, txo = 0, tyo = 0, tp = 0, atd = 1e9, axo = 0, ayo = 0, ap = 0;
-      const cx = (p.x / 7) | 0, cy = (p.y / 7) | 0;
+      const cx = (p.x / 7) | 0, cy = (p.y / 7) | 0, kn = KO && this._kOff && p.ni >= 0 && p.ni < this._kOff.n ? this._kOff : null;
+      if (kn) {                                                                                   // Rust neighbour query over the tick-start snapshot (same cell order and tie-breaks as the JS loop below)
+        KO.x.neigh_query(p.ni, p.x, p.y, p.female ? 1 : 0, kn.nout); const v = kn.nv;
+        crowd = v[0]; pd = v[1]; pxo = v[2]; pyo = v[3]; md = v[4]; mxo = v[5]; myo = v[6]; mok = v[7]; td = v[8]; txo = v[9]; tyo = v[10]; tp = td < 1e8 ? 1 : 0; atd = v[11]; axo = v[12]; ayo = v[13]; ap = atd < 1e8 ? 1 : 0;
+        if (p.foes.size) for (const id of p.foes) { const o = this.byId.get(id); if (!o || o.ni < 0 || o.ni >= kn.n) continue;           // foes count as threats too (a Set lookup, so it stays in JS)
+          if (Math.abs(((kn.ys[o.ni] / 7) | 0) - cy) > 1 || Math.abs(((kn.xs[o.ni] / 7) | 0) - cx) > 1) continue;
+          const dx = kn.xs[o.ni] - p.x, dy = kn.ys[o.ni] - p.y, d2 = dx * dx + dy * dy; if (d2 < td) { td = d2; txo = dx; tyo = dy; tp = 1; } }
+      } else
       for (let gy = cy - 1; gy <= cy + 1; gy++) for (let gx = cx - 1; gx <= cx + 1; gx++) { const cell = grid.get(gy * 64 + gx); if (!cell) continue;
         for (const o of cell) { if (o === p) continue; const dx = o.x - p.x, dy = o.y - p.y, d2 = dx * dx + dy * dy; if (d2 < 16) crowd++;
           if (d2 < pd) { pd = d2; pxo = dx; pyo = dy; }
@@ -240,6 +267,7 @@
         if (this.stone[i] < this.stoneMax[i]) this.stone[i] = Math.min(this.stoneMax[i], this.stone[i] + 0.00012 * RG);
       } }
       const grid = new Map(); for (const p of this.people) { const k = ((p.y / 7) | 0) * 64 + ((p.x / 7) | 0); let c = grid.get(k); if (!c) grid.set(k, c = []); c.push(p); }
+      if (this._kOff && globalThis.Kernels.enabled) this._kOff.n = 0, this.kPrepare();
       for (const b of this.buildings) b.used = 0;
       let kGain = 0;
       for (const p of this.people) {
@@ -521,7 +549,7 @@
     newOutbreak() { const ADJ = ['Red', 'Grey', 'Black', 'Wasting', 'Weeping', 'Pale', 'Burning', 'Shaking', 'Yellow', 'Creeping'], NOUN = ['Fever', 'Cough', 'Pox', 'Rot', 'Sweat', 'Chill', 'Blight', 'Plague'];
       const ob = { id: this.outbreaks.length, name: `The ${ADJ[(this.R() * ADJ.length) | 0]} ${NOUN[(this.R() * NOUN.length) | 0]}`, start: this.year, infected: 0, dead: 0, recovered: 0 }; this.outbreaks.push(ob); this.tally('newOutbreak'); return ob; }
     bloom(x, y, r) { for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const xx = Math.round(x) + dx, yy = Math.round(y) + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H || dx * dx + dy * dy > r * r) continue; const i = yy * W + xx; this.food[i] = this.foodMax[i]; this.wood[i] = this.woodMax[i]; } }
-    meteor(x, y, r) { for (const p of this.people) if (Math.hypot(p.x - x, p.y - y) < r) { p.health = 0; this.hit(p, 'other', 'a meteor strike'); } for (const b of this.buildings) if (b.type && Math.hypot(b.x - x, b.y - y) < r) { b.type = null; this.bGrid[b.y * W + b.x] = -1; for (const p of this.people) if (p.home === b.id) p.home = -1; } }
+    meteor(x, y, r) { for (const p of this.people) if (Math.hypot(p.x - x, p.y - y) < r) { p.health = 0; this.hit(p, 'other', 'a meteor strike'); } for (const b of this.buildings) if (b.type && Math.hypot(b.x - x, b.y - y) < r) { b.type = null; this.bGrid[b.y * W + b.x] = -1; this.bType[b.y * W + b.x] = 0; for (const p of this.people) if (p.home === b.id) p.home = -1; } }
     migrants(n) { for (let i = 0; i < n; i++) { const src = this.people[(this.R() * this.people.length) | 0]; if (!src || this.people.length >= this.popCap) break; this.addPerson(src.brain.clone(), src.x + (this.R() - 0.5) * 4, src.y + (this.R() - 0.5) * 4, { ageY: 18 + this.R() * 10, traits: Object.assign({}, src.tr), pers: Object.assign({}, src.pers), gen: src.gen }); } }
 
     sample() {

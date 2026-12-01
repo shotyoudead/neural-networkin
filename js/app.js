@@ -285,6 +285,6 @@
   // ---------- windows
   document.querySelectorAll('#sources section').forEach(sec => Win.make(sec.dataset.win, sec.dataset.title, sec, { x: +sec.dataset.x, y: +sec.dataset.y, w: +sec.dataset.w, h: +sec.dataset.h }));
   document.querySelectorAll('#winBtns button').forEach(b => b.onclick = () => Win.toggle(b.dataset.win)); Win.onOpen = id => { renderPanels(true); if (id === 'tools') refreshIO(); };
-  UIMap.init($('map'), S); newWorld(); requestAnimationFrame(frame);
+  UIMap.init($('map'), S); (G.Kernels ? G.Kernels.ready : Promise.resolve()).then(() => { newWorld(); requestAnimationFrame(frame); });   // the Rust kernels compile asynchronously in browsers
   G.__world = { S, newWorld, renderPanels, playWord, UIMap, Win, SCENARIOS, selectPerson };
 })(window);
