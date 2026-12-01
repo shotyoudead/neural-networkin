@@ -54,7 +54,7 @@
   function showToast(m) {
     const box = $('toasts'), el = document.createElement('div'); el.className = 'toast' + (m.kind ? ' t-' + m.kind : ''); S.toastCount++;
     const shown = m.lines.slice(0, 4); el.innerHTML = `<h4>${m.head}</h4>` + shown.map(l => `<div class="l l-${l.kind}">${l.icon} ${l.text}</div>`).join('') + (m.lines.length > 4 ? `<div class="l dimtxt">+ ${m.lines.length - 4} more in News</div>` : ''); box.appendChild(el);
-    while (box.children.length > 2) { const old = [...box.children].find(c => c.id !== 'updToast'); if (!old) break; box.removeChild(old); }
+    while (box.children.length > 2) box.removeChild(box.firstChild);
     setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 450); }, m.kind === 'tech' || m.kind === 'era' ? 7500 : 4800);
   }
   function flushToasts(now) {
@@ -249,7 +249,6 @@
   }
 
   // ---------- input
-  $('updCheck').onclick = () => Updater.check(true); $('updGo').onclick = () => Updater.update(); Updater.render();
   UIMap.onHover = () => renderTip();
   UIMap.onClick = (x, y) => {
     const w = S.world, s = UIMap.cam.s, tx = Math.floor(x), ty = Math.floor(y);

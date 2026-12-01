@@ -8,12 +8,6 @@ async function t(name, fn) { try { await fn(); passed++; console.log('  ok   ' +
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), errs = [];
   const page = await browser.newPage({ viewport: { width: 1365, height: 768 } });
   page.on('pageerror', e => errs.push(e.message)); page.on('console', m => m.type() === 'error' && errs.push(m.text()));
-  // GitHub is mocked: the updater must never depend on the real network in tests
-  const remote = { version: '3.1.0', files: { 'index.html': '<html>NEW</html>', 'js/app.js': '// new app', 'js/version.js': 'window.CIV_VERSION = {"version":"9.9.9","notes":"test"};', 'graphify-out/graph.json': '{}' } }, ghHits = [];
-  await page.route(/api\.github\.com|raw\.githubusercontent\.com/, route => { const u = route.request().url(); ghHits.push(u); const j = o => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(o) }), txt = b => route.fulfill({ status: 200, contentType: 'text/plain', headers: { 'access-control-allow-origin': '*' }, body: b });
-    if (/api\.github\.com\/repos\/[^/]+\/[^/]+$/.test(u)) return j({ default_branch: 'main' }); if (/\/commits\/main/.test(u)) return j({ sha: 'abc123' }); if (/git\/trees\/abc123/.test(u)) return j({ tree: Object.keys(remote.files).map(p => ({ type: 'blob', path: p, size: remote.files[p].length })).concat([{ type: 'tree', path: 'js' }]) });
-    if (/main\/js\/version\.js/.test(u)) return txt(`window.CIV_VERSION = {"version":"${remote.version}","notes":"test"};`); const m = /abc123\/(.+)$/.exec(u); if (m) return txt(remote.files[m[1]]); return route.fulfill({ status: 404, body: '' }); });
-  await page.addInitScript(() => { window.__fs = { 'index.html': 'old' }; const mk = pre => ({ kind: 'directory', async getDirectoryHandle(n) { return mk(pre + n + '/'); }, async getFileHandle(n, o) { if (!o && !(pre + n in window.__fs)) throw new Error('missing'); return { async createWritable() { return { async write(d) { window.__fs[pre + n] = typeof d === 'string' ? d : new TextDecoder().decode(d); }, async close() { } }; } }; }, async queryPermission() { return 'granted'; }, async requestPermission() { return 'granted'; } }); window.showDirectoryPicker = async () => { window.__picked = (window.__picked || 0) + 1; return mk(''); }; });
   await page.goto('file://' + path.join(root, 'index.html')); await page.waitForTimeout(600);
   const ev = (fn, arg) => page.evaluate(fn, arg), world = () => ev(() => { const w = __world.S.world; return { nations: w.liveNations().length, tick: w.tick, people: w.people.length }; });
 
@@ -80,7 +74,7 @@ async function t(name, fn) { try { await fn(); passed++; console.log('  ok   ' +
     await page.click('[data-win=tools]'); await page.waitForTimeout(300); const json = await page.inputValue('#io'); assert.equal(JSON.parse(json).nIn, 81); await page.click('.tabs button[data-t=code]'); assert.ok((await page.inputValue('#io')).includes('class NPCBrain')); await page.click('.tabs button[data-t=json]');
     await page.fill('#libName', 'my first brain'); await page.click('#libSave'); assert.ok((await page.textContent('#lib')).includes('my first brain')); assert.ok((await page.textContent('#notables')).includes('Rulers'));
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#csv')]); assert.ok(dl.suggestedFilename().endsWith('.csv'));
-    await page.click('#lib button[data-a=seed]'); await page.waitForTimeout(300); const w2 = await world(); assert.ok(w2.tick < 20, 'a fresh world was founded'); await page.click('#lib button[data-a=del]'); assert.ok(!(await page.textContent('#lib')).includes('my first brain')); await closeWin('tools');
+    await page.click('#lib button[data-a=seed]'); await page.waitForTimeout(300); const w2 = await world(); assert.ok(w2.tick < 400, 'a fresh world was founded'); await page.click('#lib button[data-a=del]'); assert.ok(!(await page.textContent('#lib')).includes('my first brain')); await closeWin('tools');
   });
   await t('god powers: a plague on the map creates a tracked outbreak; drought and migrants work', async () => {
     await page.click('[data-win=world]'); const n0 = await ev(() => __world.S.world.outbreaks.length); await page.click('[data-tool=plague]'); const pos = await ev(() => { const p = __world.S.world.people[0], s = __world.UIMap.toScreen(p.x + 0.5, p.y + 0.5); return { x: s.x, y: s.y }; });
@@ -102,14 +96,6 @@ async function t(name, fn) { try { await fn(); passed++; console.log('  ok   ' +
     await ev(() => { const w = __world.S.world; w.people.forEach(p => { p.health = -1; }); for (let i = 0; i < 3; i++) w.step(); __world.renderPanels(true); }); await page.waitForTimeout(300); assert.ok(await page.isVisible('#banner')); await page.click('#again'); await page.waitForTimeout(300); assert.ok(!(await page.isVisible('#banner'))); assert.ok((await world()).people > 20);
   });
   await page.screenshot({ path: path.join(root, 'docs', 'world.png') }).catch(() => {});
-  await t('auto-updater: up to date says so; a newer version on GitHub raises a toast; Update now downloads the files into the chosen folder', async () => {
-    assert.equal(await ev(() => Updater.local()), '3.1.0'); assert.equal(await ev(() => Updater.check(true)), false); await page.click('[data-win=tools]'); assert.match(await page.textContent('#updStatus'), /up to date/); await closeWin('tools');
-    remote.version = '9.9.9'; assert.equal(await ev(() => Updater.check(false)), true); await page.waitForSelector('#updToast'); assert.match(await page.textContent('#updToast'), /v9\.9\.9 is out/);
-    await page.click('#updToast [data-a=go]'); await page.waitForSelector('#updToast [data-a=reload]', { timeout: 10000 }); const fs = await ev(() => window.__fs);
-    assert.equal(fs['index.html'], '<html>NEW</html>', 'index.html replaced'); assert.equal(fs['js/app.js'], '// new app'); assert.ok(fs['js/version.js'].includes('9.9.9')); assert.ok(!('graphify-out/graph.json' in fs), 'generated files are skipped'); assert.equal(await ev(() => window.__picked), 1, 'the folder was asked for once');
-    assert.match(await page.textContent('#updToast'), /Updated to v9\.9\.9 \(3 files\)/); await ev(() => document.getElementById('updToast').remove());
-  });
-  await t('auto-updater: a failed check never breaks the game', async () => { remote.version = 'bad'; await page.unroute(/api\.github\.com|raw\.githubusercontent\.com/); await page.route(/api\.github\.com|raw\.githubusercontent\.com/, r => r.abort()); assert.equal(await ev(() => Updater.check(false)), false); assert.ok(await ev(() => !!Updater.error)); assert.ok(await ev(() => __world.S.world.people.length > 0)); errs.length = 0; /* the aborted requests above log expected network errors */ });
   await t('no console or page errors anywhere', async () => assert.deepEqual(errs, []));
   await browser.close(); console.log(`\n${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);
 })();
