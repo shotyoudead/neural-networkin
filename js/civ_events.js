@@ -142,7 +142,7 @@
         const draws = pop > 120 ? 2 : 1;
         for (let d = 0; d < draws; d++) {
           if (this.R() > 0.6) continue;
-          const ok = DECK.filter(e => this.era >= e.era && pop >= e.pop && (!e.cond || e.cond(this, n)) && (this.eventLog[n.id + e.id] || -99) < this.year - 6), tot = ok.reduce((a, e) => a + e.w, 0); if (!ok.length) break;
+          const ok = DECK.filter(e => !(n.shield > this.year && (e.kind === 'danger' || e.kind === 'nature' && /fail|brutal|locust|flood|fire|volcano|quake/.test(e.id))) && this.era >= e.era && pop >= e.pop && (!e.cond || e.cond(this, n)) && (this.eventLog[n.id + e.id] || -99) < this.year - 6), tot = ok.reduce((a, e) => a + e.w, 0); if (!ok.length) break;
           let r = this.R() * tot, ev = ok[0]; for (const e of ok) { r -= e.w; if (r <= 0) { ev = e; break; } }
           const msg = ev.run(ctx(w, n)); if (!msg) continue; this.eventLog[n.id + ev.id] = this.year; this.tally && this.tally('events');
           this.log(msg, ev.kind === 'danger' || /fail|brutal|poison|bandit|collapse|revolt|scandal|steal|feud/.test(msg) ? 'bad' : ev.kind === 'discovery' || ev.kind === 'culture' ? 'first' : '');

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Living World: nations of evolving minds</title><link rel="stylesheet" href="style.css"></head>
-<body class="map-mode">
+<body class="map-mode menu-mode">
 <canvas id="map"></canvas>
 
 <div id="topbar">
@@ -9,7 +9,7 @@
  <div class="tb-time"><b id="tpYear">Year 0</b><span id="tpEra">Stone Age</span></div>
  <div class="tb-stats"><span title="People">👥 <b id="tpPop"></b></span><span title="Nations">🏛 <b id="tpNations"></b></span><span title="Wars now">⚔ <b id="tpWars"></b></span></div>
  <div class="tb-ctl"><button id="spSlow" title="Slower  ( &lt; )">⏪</button><button id="play" class="pri" title="Pause / resume  (Space)">Pause</button><button id="spFast" title="Faster  ( &gt; )">⏩</button><span id="spLabel" class="tb-speed"></span></div>
- <div class="tb-right"><select id="layer" title="Map layer  (keys 1–7)"></select><button id="fitBtn" title="Fit the whole world  (F)">⌂</button><button id="hudBtn" title="Hide the interface for a clean map  (H)">▣</button><button id="helpBtn" title="Controls and shortcuts  (?)">?</button></div>
+ <div class="tb-right"><button id="menuBtn" title="Main menu  (Esc)">☰ Menu</button><select id="layer" title="Map layer  (keys 1–7)"></select><button id="fitBtn" title="Fit the whole world  (F)">⌂</button><button id="hudBtn" title="Hide the interface for a clean map  (H)">▣</button><button id="helpBtn" title="Controls and shortcuts  (?)">?</button></div>
 </div>
 
 <nav id="rail">
@@ -32,6 +32,37 @@
 <div id="tip"><div class="lp-title" id="tipTitle"></div><div id="tipBody"></div></div>
 <div id="help"><b>Controls</b><br>Drag = pan · wheel = zoom · WASD = pan<br>Click a person, place or nation to inspect<br>1–9 map layers · F fit · H hide interface<br>Space pause · &lt; &gt; speed · Esc close panel<br>G world · N nations · P person · L language · E economy<br>R progress · O society · J news · C charts · T tools</div>
 <div id="toasts"></div>
+<div id="menu">
+ <div class="mvignette"></div>
+ <div class="mcenter">
+  <div class="mlogo"><div class="l1">LIVING</div><div class="l2">WORLD</div><div id="mSplash" title="click for another"></div></div>
+  <div class="mscreen on" data-s="main">
+   <button class="mbtn big" data-act="modes">Game Modes</button>
+   <button class="mbtn big" data-act="settings">Settings</button>
+   <button class="mbtn big" data-act="quit">Quit</button>
+  </div>
+  <div class="mscreen" data-s="modes">
+   <h2>Choose how to play</h2>
+   <button class="mbtn card" data-act="idle"><b>Idle</b><span>Sit back and watch a world live, trade, sail and fight. Full tools and charts.</span></button>
+   <button class="mbtn card" data-act="peasantSetup"><b>A Peasant’s Destiny</b><span>Live one life. Every day brings a decision: food, feelings, work, family. Fulfil your destiny.</span></button>
+   <button class="mbtn card" data-act="godSetup"><b>The God-King</b><span>Pick one colony and keep it alive with god powers, laws and mana.</span></button>
+   <div class="mbtns"><button class="mbtn" data-act="back">Back</button></div>
+  </div>
+  <div class="mscreen" data-s="settings" id="mSettings"></div>
+  <div class="mscreen" data-s="peasant" id="mPeasant"></div>
+  <div class="mscreen" data-s="god" id="mGod"></div>
+  <div class="mscreen" data-s="quit"><h2>Thanks for playing</h2><p class="mtext">Browsers do not let a page close itself: close this tab or window to exit. The world will keep living until you do.</p><div class="mbtns"><button class="mbtn" data-act="back">Back to the menu</button></div></div>
+ </div>
+ <aside id="menuSide">
+  <div class="mseed"></div>
+  <div class="mlist" id="menuNations"></div>
+  <div class="mtipbox" id="menuTipBox"><div class="k">DID YOU KNOW</div><div id="menuTip"></div><div class="mrowbtns"><button class="mbtn small" data-act="nextTip">Next tip</button><button class="mbtn small" data-act="newSeed">New world ⟳</button></div></div>
+ </aside>
+ <div class="mfoot">Living World · evolving minds, nations and seas</div>
+</div>
+<div id="modeDialog"></div>
+<div id="peasantUI"></div>
+<div id="godUI"></div>
 <div class="banner" id="banner"><div id="bannerText">Humanity is extinct</div><button class="pri" id="again">New world</button></div>
 
 <!-- window bodies: moved into floating windows by the UI -->
@@ -128,5 +159,5 @@
   <div class="sec">Notable people</div><div id="notables" class="small"></div>
  </section>
 </div>
-<script src="js/kernels_wasm.js"></script><script src="js/kernels.js"></script><script src="js/nn.js"></script><script src="js/viz.js"></script><script src="js/audio.js"></script><script src="js/worldgen.js"></script><script src="js/civ.js"></script><script src="js/civ_econ.js"></script><script src="js/civ_lang.js"></script><script src="js/civ_nations.js"></script><script src="js/civ_gov.js"></script><script src="js/civ_war.js"></script><script src="js/civ_events.js"></script><script src="js/civ_resources.js"></script><script src="js/civ_sea.js"></script><script src="js/civ_food.js"></script><script src="js/export.js"></script><script src="js/founders.js"></script><script src="js/ui_windows.js"></script><script src="js/ui_map.js"></script><script src="js/app.js"></script>
+<script src="js/kernels_wasm.js"></script><script src="js/kernels.js"></script><script src="js/nn.js"></script><script src="js/viz.js"></script><script src="js/audio.js"></script><script src="js/worldgen.js"></script><script src="js/civ.js"></script><script src="js/civ_econ.js"></script><script src="js/civ_lang.js"></script><script src="js/civ_nations.js"></script><script src="js/civ_gov.js"></script><script src="js/civ_war.js"></script><script src="js/civ_events.js"></script><script src="js/civ_resources.js"></script><script src="js/civ_sea.js"></script><script src="js/civ_food.js"></script><script src="js/export.js"></script><script src="js/founders.js"></script><script src="js/ui_windows.js"></script><script src="js/ui_map.js"></script><script src="js/menu.js"></script><script src="js/peasant.js"></script><script src="js/godking.js"></script><script src="js/app.js"></script>
 </body></html>

@@ -93,7 +93,7 @@
     // ---- staffing: unemployed adults take the new jobs a building creates
     staffWorks() {
       for (const nat of this.liveNations()) {
-        const mine = this.people.filter(p => p.alive && p.nation === nat.id), adults = mine.filter(p => p.ageT > 18 * YEAR && p.ageT < 60 * YEAR && !p.jail && !p.office && !p.soldier);
+        const mine = this.people.filter(p => p.alive && p.nation === nat.id), adults = mine.filter(p => p.ageT > 18 * YEAR && p.ageT < 60 * YEAR && !p.jail && !p.office && !p.soldier && !p.player);
         for (const [type, spec] of Object.entries(BUILDINGS)) {
           if (!spec.jobs) continue; const [job, per] = spec.jobs, need = per * this.countN(type, nat.id), have = mine.filter(p => p.job === job);
           if (have.length > need) { have.slice(need).forEach(p => { p.job = null; }); continue; }

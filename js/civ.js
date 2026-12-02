@@ -141,7 +141,7 @@
       const nm = SYL[(rr() * 16) | 0] + SYL[(rr() * 16) | 0];
       const p = { id: this.nextId++, brain, x, y, female: o.female !== undefined ? o.female : rr() < 0.5, ageT: (o.ageY || 0) * YEAR, age0: (o.ageY || 0) * YEAR, hunger: 0.2, energy: 1, health: 1, f: 0, w: 0, s: 0,
         home: -1, tr, pers, gen: o.gen || 0, mother: o.mother || null, father: o.father || null, alive: true, act: 0, cd: 0, kids: 0, builtN: 0, eatenN: 0, bornT: this.tick, mx: 0, my: 0,
-        fatigue: 0, coin: 0, occ: null, shel: false, scan: null, foodPos: null, woodPos: null, stonePos: null, gF: 0, gW: 0, gS: 0, lastHit: null, shared: 0, taughtN: 0, teachCd: 0, plots: 0, nation: o.nation || 1, office: null, soldier: false, cause: null, detail: null, cured: 0, unpaid: 0, disease: -1, immune: -1, lex: new Map(), hint: null, heardT: -99, cnt: { forage: 0, hunt: 0, chop: 0, mine: 0, build: 0, teach: 0, trade: 0, talk: 0 }, joy: 0.6, stress: 0.15, anger: 0, grief: 0, sick: 0, injury: 0, preg: 0, dadRef: null, partner: null, bonds: new Map(), foes: new Set(), ni: -1, aboard: 0, rep: 0.5, job: null, jail: 0, wanted: 0, crimes: 0, record: 0, story: [], ranked: [0, 0, 0], risk: '', mood: 'Content',
+        fatigue: 0, coin: 0, occ: null, shel: false, scan: null, foodPos: null, woodPos: null, stonePos: null, gF: 0, gW: 0, gS: 0, lastHit: null, shared: 0, taughtN: 0, teachCd: 0, plots: 0, nation: o.nation || 1, office: null, soldier: false, cause: null, detail: null, cured: 0, unpaid: 0, disease: -1, immune: -1, lex: new Map(), hint: null, heardT: -99, cnt: { forage: 0, hunt: 0, chop: 0, mine: 0, build: 0, teach: 0, trade: 0, talk: 0 }, joy: 0.6, stress: 0.15, anger: 0, grief: 0, sick: 0, injury: 0, preg: 0, dadRef: null, partner: null, bonds: new Map(), foes: new Set(), ni: -1, aboard: 0, player: false, goal: null, overseas: false, rep: 0.5, job: null, jail: 0, wanted: 0, crimes: 0, record: 0, story: [], ranked: [0, 0, 0], risk: '', mood: 'Content',
         inp: new Float32Array(N_IN), out: new Float32Array(N_OUT), name: nm[0].toUpperCase() + nm.slice(1) };
       p.story.push(`Born in year ${Math.floor(this.year)}${o.mother ? ' to ' + o.mother.name + (o.father ? ' and ' + o.father.name : '') : ''}`);
       this.people.push(p); this.byId.set(p.id, p); return p;
@@ -274,7 +274,8 @@
 
     schoolCover() { const n = this.people.length || 1, sch = this.count('school'); return Math.min(1, sch * 130 / n); }
     tally(k, n) { this.today[k] = (this.today[k] || 0) + (n === undefined ? 1 : n); }
-    infect(o, disease) { o.sick = 0.45 + this.R() * 0.35; o.disease = disease; const ob = this.outbreaks[disease]; if (ob) { ob.infected++; this.tally('infected'); } this.story(o, 'caught ' + (ob ? ob.name : 'an illness')); }
+    shielded(p) { const n = this.nations[p.nation]; return !!(n && n.shield > this.year); }
+    infect(o, disease) { if (disease > 0 && this.shielded(o)) return; o.sick = 0.45 + this.R() * 0.35; o.disease = disease; const ob = this.outbreaks[disease]; if (ob) { ob.infected++; this.tally('infected'); } this.story(o, 'caught ' + (ob ? ob.name : 'an illness')); }
     hit(p, cause, detail) { p.lastHit = { cause, detail, t: this.tick }; }
     deathCause(p) { const h = p.lastHit; if (h && this.tick - h.t < 300) return h; if (p.hunger >= 1) return { cause: 'starve' }; if (p.sick > 0.2) return { cause: 'disease' }; if (this.winter && !p.shel) return { cause: 'cold' }; if (p.ageT / YEAR > 50) return { cause: 'age' }; return { cause: 'other' }; }
     // ---- accidents: roll the risk table
@@ -310,6 +311,7 @@
         if (p.aboard) { const sh = this.ships && this.ships.find(x => x.id === p.aboard); if (sh) { p.x = sh.x; p.y = sh.y; p.act = A.rest; if (p.hunger > 0.5 && p.f >= 1) { p.f -= 1; p.hunger = Math.max(0, p.hunger - 0.35); } continue; } p.aboard = 0; }          // passengers ride along
         if (p.sick > 0.3 && p.disease > 0 && (this.tick + p.id) % 2 === 0) this.within(p, grid, 1.8, o => { if (o.sick === 0 && o.immune !== p.disease && this.R() < 0.03 * (1 - o.tr.hard * 0.25) * (1 - this.medicine * 0.7)) this.infect(o, p.disease); });
         if (p.jail > 0) { p.jail--; p.hunger = Math.min(p.hunger, 0.55); p.energy = Math.min(1, p.energy + 0.004); p.anger = Math.max(0, p.anger - 0.002); continue; }
+        if (p.player) { if (this.playerTick) this.playerTick(p); continue; }                                                   // a human controls this person: no autonomous decisions
         if (this.tick % 25 === 0 && p.job) p.f = Math.min(14, p.f + 1);                                                              // public ration in food
         if (child) { this.childStep(p, grid); continue; }
         if (p.home < 0) { const px = Math.round(p.x), py = Math.round(p.y);
@@ -491,7 +493,7 @@
       let D = 0, O = 0; const live = this.liveNations();
       for (const nat of live) {
         const nid = nat.id, nH = this.countN('hospital', nid), nP = this.countN('police', nid), nS = this.countN('school', nid), mine = this.people.filter(p => p.alive && p.nation === nid);
-        const adults = mine.filter(p => p.ageT > 20 * YEAR && p.ageT < 58 * YEAR && !p.jail && !p.office);
+        const adults = mine.filter(p => p.ageT > 20 * YEAR && p.ageT < 58 * YEAR && !p.jail && !p.office && !p.player);
         const docNeed = nH ? Math.ceil(BEDS[this.era] / 4) * nH : 0, offNeed = OFFICERS[this.era] * nP, tchNeed = nS * 2, have = j => mine.filter(p => p.job === j).length;
         let d = have('doctor'), o = have('police'), tch = have('teacher');
         if (tch < tchNeed) for (const p of adults.filter(p => !p.job).sort((a, b) => (b.tr.int + b.pers.curious + b.pers.social) - (a.tr.int + a.pers.curious + a.pers.social))) { if (tch >= tchNeed) break; p.job = 'teacher'; tch++; this.story(p, 'became a teacher'); }

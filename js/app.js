@@ -3,7 +3,7 @@
 (function (G) {
   const { Civ, Brain, Viz, UIMap, Win } = G, $ = id => document.getElementById(id), TPD = Civ.TPD;
   const SPEEDS = [0.01, 0.02, 0.035, 0.06, 0.1, 0.18, 0.3, 0.5, 1, 2, 4, 8, 16, 32, 64, 128, 256];   // ticks per frame; at 60 fps and 8 ticks per day the slowest makes one day last 13 s
-  const S = { world: null, paused: false, sel: null, tool: 'inspect', speedIdx: 7, frame: 0, rateT: performance.now(), rateY: 0, logN: 0, acc: 0, lastFrame: performance.now(), pending: [], lastToast: 0, synth: null, lastHeard: 0, talkSeen: 0, toastCount: 0, pin: null, natSel: 0, scenario: 'balanced', night: true, bubbles: true, ioTab: 'json', legendKey: '' };
+  const S = { mode: 'menu', world: null, paused: false, sel: null, tool: 'inspect', speedIdx: 7, frame: 0, rateT: performance.now(), rateY: 0, logN: 0, acc: 0, lastFrame: performance.now(), pending: [], lastToast: 0, synth: null, lastHeard: 0, talkSeen: 0, toastCount: 0, pin: null, natSel: 0, scenario: 'balanced', night: true, bubbles: true, ioTab: 'json', legendKey: '' };
   const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'], CICON = { greet: '👋', food: '🍖', danger: '⚠️', shelter: '🏠', sick: '🤒', love: '❤️', wood: '🪵', stone: '🪨' }, TERR = ['Deep sea', 'Shallows', 'Beach', 'Grassland', 'Forest', 'Hills', 'Mountains'];
   const SCENARIOS = {
     balanced: { name: 'Balanced world', nations: 4, opts: {}, desc: 'Four tribes on a varied land. A bit of everything.' },
@@ -35,7 +35,7 @@
   }
   function newWorld(spec = {}) {
     const sc = SCENARIOS[spec.scenario || S.scenario] || SCENARIOS.balanced, N = spec.nations || +$('nats').value || sc.nations, seed = spec.seed || +$('seed').value || 7, mapType = spec.mapType || $('mapType').value || 'continents', size = spec.size || $('mapSize').value || 'small', water = spec.water != null ? spec.water : +$('water').value / 100;
-    const w = new Civ.World(Object.assign({ seed, nations: N, mapType, size, water, brains: makeBrains((sc.opts.startK ? 30 : 14) * N, spec.brainJson) }, sc.opts));
+    const ex = spec.extra || {}, w = new Civ.World(Object.assign({ seed, nations: N, mapType, size, water, brains: makeBrains(((sc.opts.startK || ex.startK) ? 30 : 14) * N, spec.brainJson) }, sc.opts, ex));
     S.world = w; S.sel = null; S.pin = null; S.natSel = 0; S.logN = 0; S.pending = []; S.talkSeen = 0; S.acc = 0; S.dictKey = ''; $('log').innerHTML = ''; $('days').innerHTML = ''; $('toasts').innerHTML = ''; $('banner').style.display = 'none';
     w.onDay = rep => { S.pending.push(rep); };
     w.log(`${N} tribe${N > 1 ? 's' : ''} begin${N > 1 ? '' : 's'}: ${w.liveNations().map(n => n.name).join(', ')}. They have no words yet. The Stone Age dawns.`, 'era');
@@ -271,7 +271,9 @@
   }
   function frame(t) {
     const dt = Math.min(100, t - S.lastFrame); S.lastFrame = t; const w = S.world;
-    UIMap.step(dt / 1000); if (!S.paused && w.people.length) stepWorld(16);
+    UIMap.step(dt / 1000); const M = S.mode, eng = M === 'peasant' ? G.Peasant : M === 'god' ? G.GodKing : null;
+    if (M === 'menu') { if (G.Menu) G.Menu.frame(dt, t); if (w.people.length) stepWorld(10); UIMap.sel = null; UIMap.render(t, dt, speedNow()); requestAnimationFrame(frame); return; }
+    if (eng && eng.active) eng.frame(dt, t); else if (!S.paused && w.people.length) stepWorld(16);
     UIMap.sel = S.sel; UIMap.render(t, dt, speedNow()); flushToasts(t); listenTick(t);
     if (S.frame++ % 6 === 0) { renderPanels(); const now = performance.now(); if (now - S.rateT > 1000) { const r = (w.year - S.rateY) / ((now - S.rateT) / 1000); S.rateY = w.year; S.rateT = now; $('rate').textContent = S.paused ? 'paused' : `${r.toFixed(2)} yr/s · ${dayRate().toFixed(1)} days/s`; } }
     requestAnimationFrame(frame);
@@ -280,6 +282,7 @@
   // ---------- input
   UIMap.onHover = () => renderTip();
   UIMap.onClick = (x, y) => {
+    if (S.mode === 'god' && G.GodKing.onMapClick(x, y)) return; if (S.mode === 'peasant' || S.mode === 'menu') return;
     const w = S.world, s = UIMap.cam.s, tx = Math.floor(x), ty = Math.floor(y);
     if (S.tool === 'bloom') { w.bloom(tx, ty, 7); w.log('A blessing makes the land bloom', 'first'); return; }
     if (S.tool === 'food') { w.bloom(tx, ty, 2); w.log('Food is scattered over the land', 'first'); return; }
@@ -325,9 +328,9 @@
   $('csv').onclick = () => { const h = S.world.stats; if (!h.length) return; const keys = ['year', 'pop', 'houses', 'farms', 'K', 'era', 'nations', 'wars', 'dicts', 'str', 'int', 'hard', 'fert', 'gen', 'age', 'joy', 'stress', 'anger', 'sick', 'crimes', 'arrests', 'coin', 'gini', 'treasury', 'gdp', 'agree', 'vocab', 'infra', 'inventions', 'roads']; download(keys.join(',') + '\n' + h.map(r => keys.map(k => typeof r[k] === 'number' ? +r[k].toFixed(4) : (r[k] ?? '')).join(',')).join('\n'), 'living-world-history.csv'); };
   const DRAWER_KEYS = { g: 'world', n: 'nations', p: 'person', l: 'lang', e: 'econ', r: 'infra', o: 'soc', j: 'news', c: 'charts', t: 'tools' };
   window.addEventListener('keydown', e => {
-    const t = (e.target || {}).tagName; if (t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA') return; const k = e.key;
+    const t = (e.target || {}).tagName; if (t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA') return; const k = e.key; if (S.mode !== 'idle') { if (!(S.mode === 'god' && 'fFhH'.indexOf(k) >= 0)) return; }
     if (k >= '1' && k <= '9') setLayer(UIMap.layers[+k - 1][0]); else if (k === ' ') { e.preventDefault(); togglePause(); } else if (k === '.' || k === '>') setSpeed(1); else if (k === ',' || k === '<') setSpeed(-1);
-    else if (k === 'f' || k === 'F') UIMap.fit(); else if (k === 'h' || k === 'H') toggleHud(); else if (k === 'Escape') { if (Win.cur) Win.close(); else { S.pin = null; S.sel = null; UIMap.sel = null; } $('help').classList.remove('on'); }
+    else if (k === 'f' || k === 'F') UIMap.fit(); else if (k === 'h' || k === 'H') toggleHud(); else if (k === 'Escape') { if (Win.cur || S.pin || S.sel) e.preventDefault(); if (Win.cur) Win.close(); else { S.pin = null; S.sel = null; UIMap.sel = null; } $('help').classList.remove('on'); }
     else if (k === '?') $('help').classList.toggle('on'); else if (DRAWER_KEYS[k.toLowerCase()] && !e.ctrlKey && !e.metaKey && !e.altKey) Win.toggle(DRAWER_KEYS[k.toLowerCase()]);
   });
 
@@ -336,6 +339,10 @@
   document.querySelectorAll('#rail button').forEach(b => b.onclick = () => Win.toggle(b.dataset.win)); $('ticker').onclick = () => Win.open('news'); $('helpBtn').onclick = () => $('help').classList.toggle('on'); Win.onOpen = id => { renderPanels(true); if (id === 'tools') refreshIO(); };
   // panels re-render every few frames: skip writes that would not change anything, so buttons and rows are never replaced under the cursor
   { const d = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML'); document.querySelectorAll('#drawerBody [id]').forEach(el => Object.defineProperty(el, 'innerHTML', { get() { return d.get.call(this); }, set(v) { v = String(v); if (this.__h !== v) { this.__h = v; d.set.call(this, v); } }, configurable: true })); }
-  UIMap.init($('map'), S); (G.Kernels ? G.Kernels.ready : Promise.resolve()).then(() => { newWorld(); requestAnimationFrame(frame); });   // the Rust kernels compile asynchronously in browsers
-  G.__world = { S, newWorld, renderPanels, playWord, UIMap, Win, SCENARIOS, selectPerson };
+  UIMap.init($('map'), S); (G.Kernels ? G.Kernels.ready : Promise.resolve()).then(() => {
+    newWorld(); const q = new URLSearchParams(location.search).get('mode');
+    if (G.Menu) { G.Menu.init(G.__world); if (q === 'idle') { document.body.classList.remove('menu-mode'); S.mode = 'idle'; } else G.Menu.enter(true); } else { document.body.classList.remove('menu-mode'); S.mode = 'idle'; }
+    requestAnimationFrame(frame);
+  });   // the Rust kernels compile asynchronously in browsers
+  G.__world = { S, newWorld, renderPanels, playWord, UIMap, Win, SCENARIOS, selectPerson, SPEEDS, stepWorld, speedNow, setLayer, Civ, toastText: text => showToast({ head: 'Living World', lines: [{ icon: '✨', kind: 'first', text }], kind: '' }) };
 })(window);

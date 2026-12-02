@@ -259,6 +259,7 @@
       const cp = M.toScreen(n.capital.x + 0.5, n.capital.y + 0.5); if (s > 4) { c.fillStyle = '#ffd24a'; c.font = `${Math.max(10, s * 0.9)}px system-ui`; c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 2; c.strokeText('★', cp.x, cp.y); c.fillText('★', cp.x, cp.y); } }
     // selection
     if (M.sel && M.sel.alive) { const p = M.toScreen(M.sel.x + 0.5, M.sel.y + 0.5), r = Math.max(7, s * 0.6); c.strokeStyle = '#fff'; c.lineWidth = 1.6; c.beginPath(); c.arc(p.x, p.y, r, 0, 7); c.stroke(); c.strokeStyle = 'rgba(255,255,255,.2)'; c.beginPath(); c.arc(p.x, p.y, 7 * s, 0, 7); c.stroke(); }
+    if (M.hover && M.hoverR) { const hp = M.toScreen(M.hover.x + 0.5, M.hover.y + 0.5); c.strokeStyle = 'rgba(255,230,140,.9)'; c.fillStyle = 'rgba(255,230,140,.12)'; c.lineWidth = 2; c.beginPath(); c.arc(hp.x, hp.y, M.hoverR * s, 0, 7); c.fill(); c.stroke(); }
     if (M.hover && s > 3) { const hx = Math.floor(M.hover.x), hy = Math.floor(M.hover.y); const p = M.toScreen(hx, hy); c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 1; c.strokeRect(p.x, p.y, s, s); }
     // day and night: a smoothed light level so fast-forward never strobes
     const hour = (((w.tick % TPD) + (speed < 1 ? M.S.acc : 0)) / TPD) * 24, target = w.lightAt(hour), dayRate = speed * 60 / TPD, tau = Math.min(4, Math.max(0.02, 0.08 * dayRate)), a = 1 - Math.exp(-dt / 1000 / tau); M.lightR += (target - M.lightR) * Math.min(1, a); M.hour = hour;

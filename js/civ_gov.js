@@ -14,7 +14,7 @@
       const king = p && p.female ? 'Queen' : 'King';
       if (nat.gov === 'republic') return 'President'; if (nat.gov === 'monarchy') return king; return nat.style === 'president' ? 'President' : king;
     },
-    rulerLabel(nat) { return nat.ruler ? `${this.titleOf(nat, nat.ruler)} ${nat.ruler.name}` : 'no ruler'; },
+    rulerLabel(nat) { if (nat.player) return 'the God-King (you)'; return nat.ruler ? `${this.titleOf(nat, nat.ruler)} ${nat.ruler.name}` : 'no ruler'; },
     candidates(nat, minAge = 22, maxAge = 72) { return this.people.filter(p => p.alive && p.nation === nat.id && p.ageT > minAge * YEAR && p.ageT < maxAge * YEAR && !p.jail && p !== nat.ruler); },
     best(list, score) { let b = null, bs = -1e9; for (const p of list) { const s = score(p); if (s > bs) { bs = s; b = p; } } return b; },
     govSnapshot(nat) { return { name: nat.ruler ? nat.ruler.name : '-', title: nat.ruler ? this.titleOf(nat, nat.ruler) : '-', gov: nat.gov, from: nat.rulerSince, to: this.year, popularity: nat.opinion, ended: '' }; },
@@ -62,6 +62,9 @@
         const S = 0.5 + 0.9 * (nat.joy - 0.5) - 0.8 * (nat.hunger - 0.25) - 0.5 * (nat.stress - 0.2) - 1.6 * (nat.tax - 0.12) - 0.3 * nat.weary, acts = clamp(0.5 * Math.tanh(nat.acts.good - nat.acts.bad), -0.4, 0.4);
         nat.opinion += (clamp(S + acts, 0.02, 0.98) - nat.opinion) * 0.6;
         nat.popularity = nat.gov === 'dictatorship' ? 0.5 * nat.opinion + 0.5 * (0.45 + 0.35 * nat.repression) : nat.opinion;              // a dictator's propaganda flatters the numbers
+        if (nat.player) {                                                                                           // the God-King's colony: you set the laws; the people judge you through unrest
+          nat.unrest = clamp(nat.unrest + (0.45 - nat.opinion) * 0.9 + 0.3 * nat.grievance - 0.1, 0, 1.6); nat.grievance = Math.max(0, nat.grievance - 0.05); nat.unrestYears = nat.unrest > 1.35 ? (nat.unrestYears || 0) + 1 : 0; nat.y = { starved: 0, relief: 0, built: 0, terror: 0, won: 0, lost: 0, loot: 0, died: 0 }; continue;
+        }
         // policy follows the ruler's character
         const benevolent = r.pers.honest > 0.55 && r.pers.social > 0.4, predatory = r.pers.greed > 0.6 && r.pers.honest < 0.45, militarist = r.pers.aggr > 0.6;
         const taxT = (benevolent ? 0.09 : predatory ? 0.24 : 0.13) - (benevolent && nat.hunger > 0.5 ? 0.03 : 0); nat.tax = clamp(nat.tax + clamp(taxT - nat.tax, -0.03, 0.03), 0.02, 0.4);

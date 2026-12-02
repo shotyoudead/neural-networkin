@@ -2,7 +2,12 @@
 
 A browser simulation (no build step, plain scripts) where people with **neural-network brains** evolve from the Stone Age to the modern age: they find food, build houses, invent language, trade, commit crimes, get sick, form nations, elect or overthrow rulers and go to war.
 
-Open `index.html` — that's it. (`docs/world.png` is a screenshot.)
+Open `index.html` — that's it. You land on a main menu (Game Modes, Settings, Quit) over a randomly generated world with a tooltip card; add `?mode=idle` to the address to skip it.
+
+## Game modes
+- **Idle**: watch the world live. Full tools, charts, god powers and every panel (below).
+- **A Peasant's Destiny**: you are one person. Every day or two a situation arises (hunger, work, cold, love, sickness, taxes, war, strangers, festivals…) and you choose; choices change food, feelings, health, money, family and reputation. A random destiny (village elder, a full house, fortune, healer, builder, ruler, first across the sea…) is yours to fulfil before you die; death ends with a summary and score.
+- **The God-King**: choose one of four young colonies and keep it alive for 80–180 years. Ten divine powers cost mana (which grows with a fed, happy people): bless the land, rain, healing light, manna, divine shield, smite, inspire, enlighten, call settlers, divine peace. You also set the colony's tax, army and rations. Lose if it dies, is conquered or revolts. (`docs/world.png` is a screenshot.)
 
 ## What's in the world
 - **Brains**: 81 inputs → 24 → 16 → 21 outputs per person, behaviour-cloned founders (`js/founders.js`), inheritance and mutation.

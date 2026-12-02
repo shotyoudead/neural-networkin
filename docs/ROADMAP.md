@@ -65,3 +65,8 @@ Data-driven content that reuses existing rules, so it was the fastest way to add
 8. **Time tools**: rewind to a save, branch a "what if" timeline, compare two timelines side by side.
 9. **Diplomacy table**: propose treaties, trade deals and marriages; AI answers by ruler personality.
 10. **Share and save**: world seeds, saved worlds, replays and screenshots of the chronicle.
+
+## Game modes and menu ✅
+- ✅ Main menu (Game Modes, Settings, Quit) over a random world with seed card and tips; saved settings.
+- ✅ Idle mode (the sandbox), Peasant's Destiny (31 situations, 8 destinies, journal, score) and God-King (10 powers, mana, laws, threats, win and lose).
+- ☐ Next: more peasant situations by era and trade, family trees across lives (play your child), God-King events with choices, scores saved to a hall of fame, difficulty-specific achievements.
