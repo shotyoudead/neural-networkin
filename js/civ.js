@@ -4,7 +4,7 @@
 // Brains + traits + personalities evolve by natural selection; teaching spreads brain weights culturally.
 (function (G) {
   const { Brain } = G;
-  const W = 128, H = 84, TPD = 8, DPY = 15, YEAR = TPD * DPY, R = 7, POPCAP = [260, 300, 360, 430, 520, 620, 740], MAXPOP = POPCAP[0];   // a day is 8 ticks (3 hours each); a year is 15 days
+  let W = 128, H = 84; const TPD = 8, DPY = 15, YEAR = TPD * DPY, R = 7, POPCAP = [260, 300, 360, 430, 520, 620, 740], MAXPOP = POPCAP[0];   // a day is 8 ticks (3 hours each); a year is 15 days
   const btypeCode = t => t === 'hospital' ? 1 : t === 'market' ? 2 : (t === 'house' || t === 'fire') ? 3 : 4;   // for the tile-scan kernel
   const T = { DEEP: 0, WATER: 1, SAND: 2, GRASS: 3, FOREST: 4, HILL: 5, MOUNT: 6 };
   const SPEED = [0, 0.45, 0.9, 1, 0.7, 0.6, 0.35];
@@ -32,10 +32,12 @@
 
   // ---- the risk table: one source of truth for what the simulation rolls AND what the UI shows
   const RISK = {
+    battle: { label: 'battle', per: 'battle' },
     mine: { p: 0.0035, injury: 0.35, dmg: 0.15, death: 0.06, label: 'mine collapse', per: 'tick' },
     chop: { p: 0.0012, injury: 0.25, dmg: 0.1, death: 0.03, label: 'logging accident', per: 'tick' },
     build: { p: 0.0006, injury: 0.3, dmg: 0.12, death: 0.04, label: 'fall while building', per: 'tick' },
-    wade: { p: 0.0015, injury: 0.2, dmg: 0.25, death: 0.10, label: 'drowning', per: 'tick' },
+    wade: { p: 0.0022, injury: 0.2, dmg: 0.25, death: 0.12, label: 'drowning while fording a river', per: 'tick' },
+    sea: { p: 0.0065, death: 0.7, label: 'shipwreck', per: 'day at sea' },
     hunt: { p: 0.12, success: 0.62, injury: 0.25, dmg: 0.15, death: 0.025, label: 'hunting accident', per: 'attempt' },
     steal: { success: 0.55, label: 'theft', per: 'attempt' },
     attack: { dmg: 0.12, label: 'violence', per: 'blow' },
@@ -46,6 +48,8 @@
     const frail = 1 + (1 - p.health), strong = Math.max(0.6, 1.4 - 0.4 * p.tr.str);
     if (key === 'hunt') { const succ = Math.max(0.3, Math.min(0.9, r.success + 0.12 * (p.tr.str - 1) + 0.08 * (p.tr.int - 1)));
       const inj = r.injury * safety * (1 + (1 - succ)), death = Math.min(0.5, r.death * safety * strong * frail); return { success: succ, injury: inj, death, rate: r.p, text: `hunt: ${(succ * 100).toFixed(0)}% success, ${(inj * 100).toFixed(0)}% injury, ${(death * 100).toFixed(1)}% death per attempt` }; }
+    if (key === 'sea') { const days = 20, ship = w.shipRisk ? w.shipRisk() : r.p, v = 1 - Math.pow(1 - ship, days); return { rate: ship, death: r.death, text: `sea voyage: ${(ship * 100).toFixed(2)}% chance of a storm sinking the ship per day (${(v * 100).toFixed(0)}% on a 20-day crossing); ${(r.death * 100).toFixed(0)}% of those aboard drown` }; }
+    if (key === 'battle') return { text: 'battle (every 4 days of war): 3-6% of the winning army and 6-14% of the losing army fall; a ruler can lose a war, a city, or the throne' };
     if (key === 'steal') { const pol = w.policeNear(p, 8) ? 0.2 : 0, succ = Math.max(0.15, Math.min(0.85, r.success + 0.12 * (p.tr.int - 1) - pol)); return { success: succ, text: `steal: ${(succ * 100).toFixed(0)}% success, caught & hunted by ${(w.hasPolice ? 80 : 45)}% of witnesses${pol ? ' (police nearby)' : ''}` }; }
     if (key === 'attack') return { text: 'attack: wounds the victim, wounded back; killing is murder (wanted for years)' };
     if (key === 'childbirth') { const hosp = w.hospitalNear(p, 3, true), md = r.death * (1 - med) * (hosp ? 0.12 : 1) * frail, inf = r.infant * (1 - med * 0.8) * (hosp ? 0.25 : 1);
@@ -66,16 +70,17 @@
 
   class World {
     constructor(o = {}) {
+      const dim = G.Civ.sizes[o.size] || G.Civ.sizes.small; G.Civ.setSize(dim[0], dim[1]); this.area = W * H / 10752; this.regrow = o.regrow || 1; this.size = o.size && G.Civ.sizes[o.size] ? o.size : 'small';   // map size: every module follows through a hook
       this.opts = o; this.seed = o.seed || 1; this.R = rng(this.seed * 7 + 3); this.W = W; this.H = H; this.tick = 0; this.nextId = 1;
       this.K = 0; this.era = 0; this.people = []; this.buildings = []; this.events = []; this.stats = []; this.obits = []; this.graves = []; this.byId = new Map();
       this.births = 0; this.deaths = { starve: 0, cold: 0, age: 0, disease: 0, accident: 0, childbirth: 0, infant: 0, violence: 0, war: 0, other: 0 };
       this.eaten = 0; this.built = 0; this.shares = 0; this.taught = 0; this.drought = 0; this.crimes = 0; this.arrests = 0; this.thefts = 0; this.murders = 0; this.crimeYear = 0; this.accidents = 0; this.hospitalVisits = 0; this.couples = 0;
       this.firsts = {}; this.milestone = 100; this.recentStarve = 0; this.hasPolice = false; this.staffed = 0; this.doctors = 0; this.officers = 0; this.nations = [null]; this.owner = new Uint8Array(W * H); this.totals = { terror: 0, overthrows: 0, dictators: 0, civilwars: 0, wars: 0, warDead: 0 }; this.wars = [];
-      this.genTerrain(); this.bGrid = new Int16Array(W * H).fill(-1); this._kOff = this.kernelSetup(); if (this.initSystems) this.initSystems();
+      this.genTerrain(); if (this.river && !o.regrow) this.regrow = 1.3; this.bGrid = new Int16Array(W * H).fill(-1); this._kOff = this.kernelSetup(); if (this.initSystems) this.initSystems();
       const brains = o.brains || Array.from({ length: o.founders || 30 }, () => new Brain(N_IN, [24, 16], N_OUT, false));
       this.placeFounders(brains); if (this.opts.startK) this.headStart(this.opts.startK); this.sample();
     }
-    get popCap() { return Math.round(POPCAP[this.era] * (1 + 0.17 * (this.liveNations().length - 1 || 0))); }                         // carrying capacity rises with each age (farming, medicine, cities)
+    get popCap() { return Math.round(POPCAP[this.era] * this.area * (1 + 0.17 * (this.liveNations().length - 1 || 0) / Math.sqrt(this.area))); }                         // carrying capacity rises with each age (farming, medicine, cities)
     get treasury() { let t = 0; for (const n of this.nations) if (n) t += n.treasury; return t; }
     set treasury(v) { if (this.nations[1]) this.nations[1].treasury = v; }
     nat(p) { return this.nations[p.nation] || this.nations[1]; }
@@ -102,7 +107,7 @@
       const stone = this.stone = A(Float32Array, N), smax = this.stoneMax = new Float32Array(N); this.farm = new Uint8Array(N);
       const WG = globalThis.WorldGen;
       if (WG && !this.opts.legacyTerrain) {                                                  // the world generator (js/worldgen.js): map types, climate, biomes, rivers, lakes
-        const g = WG.generate({ seed: s, mapType: this.opts.mapType, water: this.opts.water }), fm = this.opts.foodMult || 1;
+        const g = WG.generate({ seed: s, mapType: this.opts.mapType, water: this.opts.water, W, H }), fm = this.opts.foodMult || 1;
         this.terrain.set(g.terrain); this.biome = g.biome; this.river = g.river; this.elev = g.elev; this.sea = g.sea; this.mapType = g.type; this.climate = { temp: g.temp, moist: g.moist }; fmax.set(g.fmax); wmax.set(g.wmax); smax.set(g.smax);
         for (let i = 0; i < N; i++) { fmax[i] *= fm; const r = hash(i % W, (i / W) | 0, s + 5); food[i] = fmax[i] * (0.6 + 0.4 * r); wood[i] = wmax[i] * 0.8; stone[i] = smax[i]; } return;
       }
@@ -130,18 +135,20 @@
         this.addPerson(b, x, y, { female: i % 2 === 0, ageY: 16 + this.R() * 14, gen: 0 }); });
     }
     addPerson(brain, x, y, o = {}) {
+      if (this.river) { const ti = this.tileAt(x, y); if (this.terrain[ti] <= T.WATER && !(this.river[ti] >= 2)) { const s = this.dryNear(x, y); x = s.x; y = s.y; } }          // nobody is born or arrives in the sea
       const rr = () => this.R(), tr = o.traits || { str: 0.85 + rr() * 0.3, int: 0.85 + rr() * 0.3, hard: 0.85 + rr() * 0.3, fert: 0.85 + rr() * 0.3 };
       const pers = o.pers || { brave: 0.15 + rr() * 0.7, social: 0.15 + rr() * 0.7, greed: 0.15 + rr() * 0.7, aggr: 0.15 + rr() * 0.7, honest: 0.2 + rr() * 0.7, curious: 0.15 + rr() * 0.7 };
       const nm = SYL[(rr() * 16) | 0] + SYL[(rr() * 16) | 0];
       const p = { id: this.nextId++, brain, x, y, female: o.female !== undefined ? o.female : rr() < 0.5, ageT: (o.ageY || 0) * YEAR, age0: (o.ageY || 0) * YEAR, hunger: 0.2, energy: 1, health: 1, f: 0, w: 0, s: 0,
         home: -1, tr, pers, gen: o.gen || 0, mother: o.mother || null, father: o.father || null, alive: true, act: 0, cd: 0, kids: 0, builtN: 0, eatenN: 0, bornT: this.tick, mx: 0, my: 0,
-        fatigue: 0, coin: 0, occ: null, shel: false, scan: null, foodPos: null, woodPos: null, stonePos: null, gF: 0, gW: 0, gS: 0, lastHit: null, shared: 0, taughtN: 0, teachCd: 0, plots: 0, nation: o.nation || 1, office: null, soldier: false, cause: null, detail: null, cured: 0, unpaid: 0, disease: -1, immune: -1, lex: new Map(), hint: null, heardT: -99, cnt: { forage: 0, hunt: 0, chop: 0, mine: 0, build: 0, teach: 0, trade: 0, talk: 0 }, joy: 0.6, stress: 0.15, anger: 0, grief: 0, sick: 0, injury: 0, preg: 0, dadRef: null, partner: null, bonds: new Map(), foes: new Set(), ni: -1, rep: 0.5, job: null, jail: 0, wanted: 0, crimes: 0, record: 0, story: [], ranked: [0, 0, 0], risk: '', mood: 'Content',
+        fatigue: 0, coin: 0, occ: null, shel: false, scan: null, foodPos: null, woodPos: null, stonePos: null, gF: 0, gW: 0, gS: 0, lastHit: null, shared: 0, taughtN: 0, teachCd: 0, plots: 0, nation: o.nation || 1, office: null, soldier: false, cause: null, detail: null, cured: 0, unpaid: 0, disease: -1, immune: -1, lex: new Map(), hint: null, heardT: -99, cnt: { forage: 0, hunt: 0, chop: 0, mine: 0, build: 0, teach: 0, trade: 0, talk: 0 }, joy: 0.6, stress: 0.15, anger: 0, grief: 0, sick: 0, injury: 0, preg: 0, dadRef: null, partner: null, bonds: new Map(), foes: new Set(), ni: -1, aboard: 0, rep: 0.5, job: null, jail: 0, wanted: 0, crimes: 0, record: 0, story: [], ranked: [0, 0, 0], risk: '', mood: 'Content',
         inp: new Float32Array(N_IN), out: new Float32Array(N_OUT), name: nm[0].toUpperCase() + nm.slice(1) };
       p.story.push(`Born in year ${Math.floor(this.year)}${o.mother ? ' to ' + o.mother.name + (o.father ? ' and ' + o.father.name : '') : ''}`);
       this.people.push(p); this.byId.set(p.id, p); return p;
     }
     log(text, kind) { this.events.push({ year: Math.floor(this.year), text, kind: kind || 'info' }); if (this.events.length > 500) this.events.shift(); }
     first(key, text, kind) { if (!this.firsts[key]) { this.firsts[key] = this.year; this.log(text, kind || 'first'); } }
+    dryNear(x, y) { for (let r = 1; r <= 6; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue; const xx = Math.round(x) + dx, yy = Math.round(y) + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H && this.terrain[yy * W + xx] >= T.SAND) return { x: xx, y: yy }; } return { x, y }; }
     tileAt(x, y) { return clamp(Math.round(y), 0, H - 1) * W + clamp(Math.round(x), 0, W - 1); }
     story(p, text) { p.story.push(`Y${Math.floor(this.year)}: ${text}`); if (p.story.length > 14) p.story.splice(1, 1); }
     placeBuilding(type, x, y, tier, nation) { const i = this.tileAt(x, y), b = { id: this.buildings.length, x: i % W, y: (i / W) | 0, type, tier, occ: 0, used: 0, owner: 0, nation: nation || 1, born: this.tick }; this.buildings.push(b); this.bGrid[i] = b.id; this.bType[i] = btypeCode(type); this.built++; this.tally('built'); return b; }
@@ -161,16 +168,16 @@
     // ---- sensing
     kPrepare() {                                                                             // snapshot positions for the Rust neighbour grid (once per tick)
       const o = this._kOff, P = this.people, n = P.length; o.n = 0; if (n > o.cap) return;
-      const lo = 14 * YEAR, hi = 50 * YEAR;
+      const lo = 14 * YEAR, hi = 50 * YEAR; this._snap = P.slice();
       for (let i = 0; i < n; i++) { const q = P[i]; q.ni = i; o.xs[i] = q.x; o.ys[i] = q.y; o.fl[i] = (q.female ? 1 : 0) | (q.ageT > lo && q.ageT < hi && !q.preg ? 2 : 0) | (q.cd === 0 ? 4 : 0) | (q.wanted > 0 ? 8 : 0) | (q.sick > 0.25 || q.injury > 0.3 ? 16 : 0); }
       const K = globalThis.Kernels; if (K.x.neigh_build(n, K.offset(o.xs), K.offset(o.ys), K.offset(o.fl))) o.n = n;
     }
     kernelSetup() {                                                                          // offsets of the shared arrays for the Rust tile-scan kernel (null: pure-JS path)
       const K = globalThis.Kernels; if (!K || !K.ok || !K.enabled) return null;
       const f = K.offset(this.food), w = K.offset(this.wood), s = K.offset(this.stone), t = K.offset(this.terrain), b = K.offset(this.bType), out = K.alloc(24 * 8, this);
-      if (!f || !w || !s || !t || !b || !out) return null; const CAP = 4096, xs = K.array(Float64Array, CAP, this), ys = K.array(Float64Array, CAP, this), fl = K.array(Uint8Array, CAP, this), nout = K.alloc(14 * 8, this);
-      if (!K.offset(xs) || !K.offset(ys) || !K.offset(fl) || !nout) return null;
-      return { food: f, wood: w, stone: s, terr: t, bt: b, out, ov: new Float64Array(K.mem.buffer, out, 24), xs, ys, fl, cap: CAP, n: 0, nout, nv: new Float64Array(K.mem.buffer, nout, 14) };
+      if (!f || !w || !s || !t || !b || !out) return null; const CAP = 8192, xs = K.array(Float64Array, CAP, this), ys = K.array(Float64Array, CAP, this), fl = K.array(Uint8Array, CAP, this), nout = K.alloc(14 * 8, this), lidx = K.alloc(96 * 4, this), ld = K.alloc(96 * 4, this);
+      if (!K.offset(xs) || !K.offset(ys) || !K.offset(fl) || !nout || !lidx || !ld) return null;
+      return { food: f, wood: w, stone: s, terr: t, bt: b, out, ov: new Float64Array(K.mem.buffer, out, 24), xs, ys, fl, cap: CAP, n: 0, nout, nv: new Float64Array(K.mem.buffer, nout, 14), lidx, ld, li: new Uint32Array(K.mem.buffer, lidx, 96), ldv: new Float32Array(K.mem.buffer, ld, 96) };
     }
     sense(p, grid) {
       const KO = globalThis.Kernels && globalThis.Kernels.ok && globalThis.Kernels.enabled ? globalThis.Kernels : null;
@@ -245,13 +252,20 @@
       for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const x = px + dx, y = py + dy; if (x < 0 || y < 0 || x >= W || y >= H) continue; const b = this.bGrid[y * W + x]; if (b >= 0) { const t = this.buildings[b].type; if (t && t !== 'monument' && Math.abs(dx) + Math.abs(dy) <= 4) return true; } }
       return false;
     }
+    // the people near p, nearest first, from the Rust neighbour grid (tick-start positions); null when the kernels are off
+    neigh(p, rad) {
+      const kn = this._kOff, K = globalThis.Kernels; if (!kn || !K || !K.enabled || p.ni < 0 || p.ni >= kn.n || !this._snap) return null;
+      if (this._nlT !== this.tick || this._nlP !== p) { const c = K.x.neigh_list(p.ni, p.x, p.y, 72.25, kn.lidx, kn.ld, 96), out = this._nl || (this._nl = []), s = this._snap, li = kn.li; out.length = c; for (let k = 0; k < c; k++) out[k] = s[li[k]]; this._nlC = c; this._nlT = this.tick; this._nlP = p; }   // one scan of radius 8.5 serves every query this person makes this tick
+      const r2 = rad * rad, ld = kn.ldv; let n = 0; while (n < this._nlC && ld[n] < r2) n++; this._nlN = n; return this._nl;
+    }
     nearest(p, grid, pred, rad) {
+      const L = this.neigh(p, rad); if (L) { for (let k = 0, n = this._nlN; k < n; k++) { const o = L[k]; if (pred(o)) return o; } return null; }
       let best = null, bd = rad * rad; const cx = (p.x / 7) | 0, cy = (p.y / 7) | 0;
       for (let gy = cy - 1; gy <= cy + 1; gy++) for (let gx = cx - 1; gx <= cx + 1; gx++) { const cell = grid.get(gy * 64 + gx); if (!cell) continue;
         for (const o of cell) { const dx = o.x - p.x, dy = o.y - p.y, d = dx * dx + dy * dy; if (d >= bd || o === p || !pred(o)) continue; bd = d; best = o; } }
       return best;
     }
-    within(p, grid, rad, fn) { const cx = (p.x / 7) | 0, cy = (p.y / 7) | 0, r2 = rad * rad; for (let gy = cy - 1; gy <= cy + 1; gy++) for (let gx = cx - 1; gx <= cx + 1; gx++) { const cell = grid.get(gy * 64 + gx); if (!cell) continue; for (const o of cell) if (o !== p && o.alive && (o.x - p.x) ** 2 + (o.y - p.y) ** 2 < r2) fn(o); } }
+    within(p, grid, rad, fn) { const L = this.neigh(p, rad); if (L) { const n = this._nlN, tmp = n < 24 ? L.slice(0, n) : L.slice(0, n); for (let k = 0; k < n; k++) { const o = tmp[k]; if (o.alive) fn(o); } return; } const cx = (p.x / 7) | 0, cy = (p.y / 7) | 0, r2 = rad * rad; for (let gy = cy - 1; gy <= cy + 1; gy++) for (let gx = cx - 1; gx <= cx + 1; gx++) { const cell = grid.get(gy * 64 + gx); if (!cell) continue; for (const o of cell) if (o !== p && o.alive && (o.x - p.x) ** 2 + (o.y - p.y) ** 2 < r2) fn(o); } }
 
     schoolCover() { const n = this.people.length || 1, sch = this.count('school'); return Math.min(1, sch * 130 / n); }
     tally(k, n) { this.today[k] = (this.today[k] || 0) + (n === undefined ? 1 : n); }
@@ -270,12 +284,13 @@
     step() {
       if (this.tick % TPD === 0 && this.tick > 0 && this.dailyTick) this.dailyTick();
       const era = ERAS[this.era], g = this.growth() * (this.mods ? this.mods.farm : 1);
-      if (this.tick % 15 === 0) { const RG = 15; for (let i = 0; i < W * H; i++) {                     // resources regrow every 15 ticks (x15): same rate, a third of the work
+      if (this.tick % 15 === 0) { const RG = 15, RGF = this.regrow || 1; for (let i = 0; i < W * H; i++) {                     // resources regrow every 15 ticks (x15): same rate, a third of the work
         if (this.farm[i]) { if (this.food[i] < this.foodMax[i]) this.food[i] = Math.min(this.foodMax[i], this.food[i] + era.farm * g * RG); }
-        else if (this.food[i] < this.foodMax[i]) this.food[i] = Math.min(this.foodMax[i], this.food[i] + 0.003 * g * RG);
+        else if (this.food[i] < this.foodMax[i]) this.food[i] = Math.min(this.foodMax[i], this.food[i] + 0.003 * g * RG * RGF);
         if (this.wood[i] < this.woodMax[i]) this.wood[i] = Math.min(this.woodMax[i], this.wood[i] + 0.0006 * RG);
         if (this.stone[i] < this.stoneMax[i]) this.stone[i] = Math.min(this.stoneMax[i], this.stone[i] + 0.00012 * RG);
       } }
+      if (this.shipsStep) this.shipsStep();
       const grid = new Map(); for (const p of this.people) { const k = ((p.y / 7) | 0) * 64 + ((p.x / 7) | 0); let c = grid.get(k); if (!c) grid.set(k, c = []); c.push(p); }
       if (this._kOff && globalThis.Kernels.enabled) this._kOff.n = 0, this.kPrepare();
       for (const b of this.buildings) b.used = 0;
@@ -286,6 +301,7 @@
         if ((this.tick + p.id) % 6 === 0) p.shel = this.sheltered(p);
         this.physio(p, era, child);
         if (!p.alive) continue;
+        if (p.aboard) { const sh = this.ships && this.ships.find(x => x.id === p.aboard); if (sh) { p.x = sh.x; p.y = sh.y; p.act = A.rest; if (p.hunger > 0.5 && p.f >= 1) { p.f -= 1; p.hunger = Math.max(0, p.hunger - 0.35); } continue; } p.aboard = 0; }          // passengers ride along
         if (p.sick > 0.3 && p.disease > 0 && (this.tick + p.id) % 2 === 0) this.within(p, grid, 1.8, o => { if (o.sick === 0 && o.immune !== p.disease && this.R() < 0.03 * (1 - o.tr.hard * 0.25) * (1 - this.medicine * 0.7)) this.infect(o, p.disease); });
         if (p.jail > 0) { p.jail--; p.hunger = Math.min(p.hunger, 0.55); p.energy = Math.min(1, p.energy + 0.004); p.anger = Math.max(0, p.anger - 0.002); continue; }
         if (this.tick % 25 === 0 && p.job) p.f = Math.min(14, p.f + 1);                                                              // public ration in food
@@ -368,8 +384,11 @@
       if (p.energy < 0.4) p.energy += 0.01; if (this.tick % 9 === 0) { this.mind(p, grid); if (this.overhear) this.overhear(p, par); }
     }
     moveTo(p, dx, dy) {
-      const nx = clamp(p.x + dx, 0, W - 1), ny = clamp(p.y + dy, 0, H - 1), t = this.terrain[this.tileAt(nx, ny)]; if (t === T.DEEP) return false;
-      const sp = SPEED[t] * (1 - 0.5 * p.injury) * (1 - 0.3 * p.fatigue) * (p.preg ? 0.8 : 1) * (this.road && this.road[this.tileAt(nx, ny)] ? 1.4 : 1) * (this.night && !p.shel ? 0.85 : 1); p.x = clamp(p.x + dx * sp, 0, W - 1); p.y = clamp(p.y + dy * sp, 0, H - 1); if (this.traffic) { const k = this.tileAt(p.x, p.y); if (this.traffic[k] < 60000) this.traffic[k]++; }
+      const nx = clamp(p.x + dx, 0, W - 1), ny = clamp(p.y + dy, 0, H - 1), ti = this.tileAt(nx, ny), t = this.terrain[ti]; if (t === T.DEEP) return false;
+      if (t === T.WATER && this.river && !(this.river[ti] >= 2) && this.terrain[this.tileAt(p.x, p.y)] >= T.SAND) return false;                    // seas and lakes cannot be walked (rivers can be forded, at a risk); ships cross water
+      const sp = SPEED[t] * (1 - 0.5 * p.injury) * (1 - 0.3 * p.fatigue) * (p.preg ? 0.8 : 1) * (this.road && this.road[this.tileAt(nx, ny)] ? 1.4 : 1) * (this.night && !p.shel ? 0.85 : 1), fx = clamp(p.x + dx * sp, 0, W - 1), fy = clamp(p.y + dy * sp, 0, H - 1);
+      if (this.river && this.terrain[this.tileAt(p.x, p.y)] >= T.SAND) { const fi = this.tileAt(fx, fy); if (this.terrain[fi] <= T.WATER && !(this.river[fi] >= 2)) return false; }    // a fast step (roads) must not overshoot into the water either
+      p.x = fx; p.y = fy; if (this.traffic) { const k = this.tileAt(p.x, p.y); if (this.traffic[k] < 60000) this.traffic[k]++; }
       if (t === T.WATER && this.accident(p, 'wade')) p.cause = 'accident'; return true;
     }
 
@@ -542,7 +561,7 @@
     }
 
     yearly() {
-      const era = ERAS[this.era], n = this.people.length; void era; if (this.yearlyEcon) this.yearlyEcon(); if (this.governYear) this.governYear(); if (this.diplomacyYear) this.diplomacyYear(); if (this.tradeYear) this.tradeYear(); if (this.eventsYear) this.eventsYear();
+      const era = ERAS[this.era], n = this.people.length; void era; if (this.yearlyEcon) this.yearlyEcon(); if (this.governYear) this.governYear(); if (this.diplomacyYear) this.diplomacyYear(); if (this.tradeYear) this.tradeYear(); if (this.shipsYear) this.shipsYear(); if (this.eventsYear) this.eventsYear();
       if (!this.opts.noDisasters) {
         if (this.R() < 0.012 * (this.opts.disasterMult || 1)) { this.drought = 150; this.log('A drought withers the land', 'bad'); }
         if (this.R() < Math.pow(n / 450, 2) * 0.05 * (this.opts.disasterMult || 1) * (1 - this.medicine)) this.plague(null, null, 'A plague sweeps through the crowded settlements');
@@ -575,4 +594,6 @@
   }
   function fitness(p) { return (p.ageT - p.age0) * 0.01 + (p.gF || 0) * 2 + (p.gW || 0) * 0.6 + (p.gS || 0) * 0.5 + p.eatenN * 4 + p.builtN * 40 + p.kids * 50 + (p.shared || 0) + (p.taughtN || 0) * 0.3; }
   G.Civ = { World, TPD, DPY, clamp, rng, ERAS, T, W, H, YEAR, N_IN, N_OUT, INPUT_NAMES, OUTPUT_NAMES, ACTIONS, A, COST, CIVIC, CAP, BEDS, OFFICERS, MAXPOP, POPCAP, fitness, SPEED, RISK, riskOf, ACTION_RISK, PERS, PERS_LABEL };
+  G.Civ._hooks = []; G.Civ.sizes = { small: [128, 84], medium: [192, 126], large: [256, 168] };
+  G.Civ.setSize = (w, h) => { W = w; H = h; G.Civ.W = w; G.Civ.H = h; G.Civ._hooks.forEach(f => f()); };
 })(typeof window !== "undefined" ? window : globalThis);

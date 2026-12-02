@@ -37,7 +37,7 @@ pub extern "C" fn alloc(bytes: usize) -> usize {
 }
 
 // ---------------------------------------------------------------- math
-/// exp(x) in f64: x = k*ln2 + r, Taylor on |r| <= 0.35 (13 terms, ~1e-16 relative error).
+/// exp(x) in f64: x = k*ln2 + r, Taylor on |r| <= 0.35 (10 terms, ~1e-10 relative error: far below float32 rounding).
 #[inline]
 fn exp(x: f64) -> f64 {
     const LN2: f64 = core::f64::consts::LN_2;
@@ -47,9 +47,7 @@ fn exp(x: f64) -> f64 {
     };
     let r = x - kf as f64 * LN2;
     // Horner form of the Taylor series (reciprocal factorials are constants: no divisions)
-    let sum = 1.0 + r * (1.0 + r * (1.0 / 2.0 + r * (1.0 / 6.0 + r * (1.0 / 24.0 + r * (1.0 / 120.0 + r * (1.0 / 720.0
-        + r * (1.0 / 5040.0 + r * (1.0 / 40320.0 + r * (1.0 / 362880.0 + r * (1.0 / 3628800.0 + r * (1.0 / 39916800.0
-        + r * (1.0 / 479001600.0 + r * (1.0 / 6227020800.0)))))))))))));
+    let sum = 1.0 + r * (1.0 + r * (1.0 / 2.0 + r * (1.0 / 6.0 + r * (1.0 / 24.0 + r * (1.0 / 120.0 + r * (1.0 / 720.0 + r * (1.0 / 5040.0 + r * (1.0 / 40320.0 + r * (1.0 / 362880.0)))))))));      // |r| <= 0.35: error below 1e-10
     // 2^k via the exponent bits (k is clamped by the caller)
     let scale = f64::from_bits(((kf + 1023) as u64) << 52);
     sum * scale
@@ -163,7 +161,7 @@ pub unsafe extern "C" fn scan_tiles(
 // A uniform 7x7-tile grid over a snapshot of everyone's position, rebuilt once per tick (counting sort, stable),
 // then queried once per deciding person. Cell key and visiting order mirror the JS `grid` Map exactly (key = gy*64+gx,
 // cells in row-major order, people in insertion order), so ties break the same way.
-const NCELL: usize = 64 * 16;
+const NCELL: usize = 64 * 32;
 static mut CELL_START: [u32; NCELL + 1] = [0; NCELL + 1];
 static mut CELL_ITEMS: [u32; 8192] = [0; 8192];
 static mut N_PEOPLE: usize = 0;
@@ -234,4 +232,41 @@ pub unsafe extern "C" fn neigh_query(me: usize, px: f64, py: f64, female: i32, o
     }
     let o = [crowd, pd, pxo, pyo, md, mxo, myo, mok, td, txo, tyo, ad, axo, ayo];
     for (k, v) in o.iter().enumerate() { *out.add(k) = *v; }
+}
+
+/// The `max` nearest people (sorted by distance) within sqrt(r2) of (px, py), as snapshot indices and squared distances.
+/// Returns how many were found. Same 3x3 cell scan as `neigh_query`, so JS only has to look at the few that matter.
+#[no_mangle]
+pub unsafe extern "C" fn neigh_list(me: usize, px: f64, py: f64, r2: f64, out_idx: *mut u32, out_d: *mut f32, max: usize) -> usize {
+    let start = &*core::ptr::addr_of!(CELL_START);
+    let items = &*core::ptr::addr_of!(CELL_ITEMS);
+    let cx = (px / 7.0) as i32;
+    let cy = (py / 7.0) as i32;
+    let mut n = 0usize;
+    for gy in (cy - 1)..=(cy + 1) {
+        if gy < 0 { continue; }
+        for gx in (cx - 1)..=(cx + 1) {
+            if gx < 0 || gx >= 64 { continue; }
+            let k = gy as usize * 64 + gx as usize;
+            if k >= NCELL { continue; }
+            let mut s = start[k] as usize;
+            let e = start[k + 1] as usize;
+            while s < e {
+                let o = items[s] as usize;
+                s += 1;
+                if o == me { continue; }
+                let dx = *XS.add(o) - px;
+                let dy = *YS.add(o) - py;
+                let d2 = dx * dx + dy * dy;
+                if d2 >= r2 { continue; }
+                let d = d2 as f32;
+                if n == max && d >= *out_d.add(n - 1) { continue; }
+                let mut j = if n < max { n } else { n - 1 };
+                while j > 0 && *out_d.add(j - 1) > d { *out_d.add(j) = *out_d.add(j - 1); *out_idx.add(j) = *out_idx.add(j - 1); j -= 1; }
+                *out_d.add(j) = d; *out_idx.add(j) = o as u32;
+                if n < max { n += 1; }
+            }
+        }
+    }
+    n
 }

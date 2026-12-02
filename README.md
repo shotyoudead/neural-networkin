@@ -13,13 +13,14 @@ Open `index.html` — that's it. (`docs/world.png` is a screenshot.)
 - **Government**: every nation has a king/queen or president; popularity comes from citizens' feelings and the ruler's acts; elections, coups, revolutions, dictators and terror, civil wars.
 - **Events & history**: a deck of 60+ yearly events, 13 wonders and great people (`js/civ_events.js`); 70 inventions with prerequisites; 14 scenarios including later-age starts. See `docs/ROADMAP.md` for what comes next.
 - **World generation** (`js/worldgen.js`): 7 map types (continents, pangaea, twin continents, large islands, archipelago, inland sea, lake lands), adjustable sea share and seed, climate-driven biomes (desert, savanna, grassland, forest, jungle, taiga, tundra, hills, mountains), drainage-correct rivers and natural lakes. The terrain is drawn at 8–12 pixels per tile with smooth coastlines, shading and texture, and re-baked up to 32 px per tile around wherever you zoom in.
+- **Seafaring**: seas and lakes can't be walked (rivers can be forded, at a risk); tribes build canoes, later ships, which carry settlers to unclaimed coasts (colonies) and link ports for trade. Storms sink boats; the risk falls with sailing, the compass and steam (see the risk table in Society). Map sizes: small 128x84, medium 192x126, large 256x168 (up to 12 nations; large is slow).
 - **Resources & industry** (`js/civ_resources.js`): copper, iron, coal, salt and clay deposits; mines, smithies (tools raise yields), granaries, temples, taverns, workshops, libraries, ports, barracks and walls; 6 new professions; trade routes between nations with tariffs and embargoes.
 - **War**: armies, tech multipliers, tension, declarations, battles with real casualties, conquest, truces, tribute.
 
 ## Using it
 The map is the whole screen. The interface is a slim top bar (year, era, people, nations, wars, speed, map layer), a left icon rail and **one** side panel that opens from the rail (only one at a time, always scrollable, drag its edge to resize, Esc closes it). Hovering the map shows a small tooltip; clicking a person, place or nation opens its panel; the latest event runs along the bottom.
 
-**Drag** pan · **wheel** zoom · **WASD** pan · **F** fit · **1–7** map layers · **Space** pause · **< >** speed · **H** hide the interface · **?** help.
+**Drag** pan · **wheel** zoom · **WASD** pan · **F** fit · **1–7** map layers · **Space** pause · **< >** speed (17 steps; the slowest makes one day last 13 seconds) · **H** hide the interface · **?** help.
 Panels by key: **G** world (time, new world, god powers) · **N** nations · **P** person (brain, decisions, risks) · **L** languages · **E** economy · **R** progress · **O** society · **J** news · **C** charts · **T** tools (export/import brains, library, CSV).
 
 ## Speed: Rust / WebAssembly kernels

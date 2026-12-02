@@ -1,6 +1,6 @@
 // Full-screen map: camera (pan / zoom), switchable layers, borders, labels, buildings, people, war fronts, day and night.
 (function (G) {
-  const { Civ } = G, W = Civ.W, H = Civ.H, TPD = Civ.TPD, TILE = 12;
+  const { Civ } = G, TPD = Civ.TPD, TILE = 12; let W = Civ.W, H = Civ.H;
   const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
   const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
   const C = { deep: hex('#143761'), water: hex('#2c75b0'), sand: hex('#dccb8e'), grassD: hex('#a3a45c'), grassL: hex('#58a040'), forest: hex('#2c6b34'), hill: hex('#8d8767'), mount: hex('#9ca2a8'), snow: hex('#eef3f6'), farm: hex('#d2b84c'), white: hex('#f2f6fa'), dry: hex('#c9b27a'), road: hex('#9a7b52'), ink: [20, 24, 40] };
@@ -10,7 +10,8 @@
   // Terrain is baked once per world at R pixels per tile (smooth coasts, shading, texture); everything that changes (crops, roads, territory,
   // season, layers) is a small per-tile overlay that is smoothed, clipped to the land and composited on top.
   const mk = () => document.createElement('canvas');
-  const base = mk(), mask = mk(), ov = mk(), ovHi = mk(), comp = mk(); ov.width = W; ov.height = H; const octx = ov.getContext('2d'), ovImg = octx.createImageData(W, H);
+  const base = mk(), mask = mk(), ov = mk(), ovHi = mk(), comp = mk(); ov.width = W; ov.height = H; const octx = ov.getContext('2d'); let ovImg = octx.createImageData(W, H);
+  Civ._hooks.push(() => { W = Civ.W; H = Civ.H; ov.width = W; ov.height = H; ovImg = octx.createImageData(W, H); M.bakedFor = null; patch.ok = false; });
   M.R = 8; M.detail = { low: 4, normal: 8, high: 12 };
   const dark = document.createElement('canvas'), dctx = dark.getContext('2d');
   const glow = document.createElement('canvas'); glow.width = glow.height = 96; { const g = glow.getContext('2d'), gr = g.createRadialGradient(48, 48, 0, 48, 48, 48); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 96, 96); }
@@ -222,9 +223,16 @@
       else { c.save(); c.translate(b.x * s + ox + s / 2 - 6 * k, b.y * s + oy + s / 2 - 6 * k); c.scale(k, k); drawBuilding(c, { x: 0, y: 0, wx: b.x, wy: b.y, type: b.type, tier: b.tier, id: b.id }, tt, true); c.restore(); } }
     for (const sm of M.smoke) { c.fillStyle = `rgba(200,200,205,${sm.a * 0.5})`; c.beginPath(); c.arc(sm.x * s + ox, sm.y * s + oy, (2.5 + (1 - sm.a) * 3) * k, 0, 7); c.fill(); sm.y -= 0.02; sm.a -= 0.012; } M.smoke = M.smoke.filter(q => q.a > 0);
     if (s > 9) { c.fillStyle = 'rgba(30,30,40,.75)'; for (const g of w.graves) { if (!vis(g.x, g.y)) continue; const gx = g.x * s + ox, gy = g.y * s + oy; c.fillRect(gx - 0.7 * k, gy - 3 * k, 1.4 * k, 5 * k); c.fillRect(gx - 2 * k, gy - 1.5 * k, 4 * k, 1.2 * k); } }
+    // ships: hull, sail in the nation's colour, a wake while sailing
+    if (w.ships && w.ships.length) for (const sh of w.ships) { if (!vis(sh.x, sh.y, 3)) continue; const nat = w.nations[sh.nation], px = sh.x * s + ox + s / 2, py = sh.y * s + oy + s / 2, k2 = Math.max(0.5, s / 9), moving = sh.state !== 'idle' && sh.path, dir = moving ? (sh.dir || 0) : 0;
+      c.save(); c.translate(px, py); c.rotate(dir);
+      if (moving) { c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = Math.max(1, k2 * 1.2); c.beginPath(); c.moveTo(-5 * k2, 0); c.lineTo(-16 * k2, -2 * k2); c.moveTo(-5 * k2, 0); c.lineTo(-16 * k2, 2 * k2); c.stroke(); }
+      c.fillStyle = sh.canoe ? '#8a6a3a' : '#6b4a2a'; c.beginPath(); c.moveTo(-6 * k2, -2.2 * k2); c.lineTo(6 * k2, -1.4 * k2); c.lineTo(8 * k2, 0); c.lineTo(6 * k2, 1.4 * k2); c.lineTo(-6 * k2, 2.2 * k2); c.closePath(); c.fill(); c.strokeStyle = 'rgba(0,0,0,.5)'; c.lineWidth = 0.8; c.stroke();
+      if (!sh.canoe) { c.fillStyle = '#f4f1e6'; c.beginPath(); c.moveTo(0, -1 * k2); c.lineTo(0, -9 * k2); c.lineTo(5 * k2, -2 * k2); c.closePath(); c.fill(); c.fillStyle = nat ? `rgb(${nat.rgb[0]},${nat.rgb[1]},${nat.rgb[2]})` : '#ccc'; c.fillRect(-0.5 * k2, -9 * k2, 3 * k2, 1.6 * k2); }
+      c.restore(); if (sh.aboard && sh.aboard.length && s > 5) { c.fillStyle = '#fff'; c.font = `bold ${Math.max(9, s * 0.6)}px system-ui`; c.textAlign = 'center'; c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 2; c.strokeText(sh.aboard.length, px, py - 10 * k2); c.fillText(sh.aboard.length, px, py - 10 * k2); } }
     // people
     const night = w.night; if (L !== 'density') for (const p of w.people) {
-      if (!vis(p.x, p.y, 1)) continue; const x = p.x * s + ox + s / 2, y = p.y * s + oy + s / 2, child = p.ageT < 10 * Civ.YEAR, r = Math.max(0.9, s * (child ? 0.13 : 0.2)), nat = w.nations[p.nation];
+      if (p.aboard || !vis(p.x, p.y, 1)) continue; const x = p.x * s + ox + s / 2, y = p.y * s + oy + s / 2, child = p.ageT < 10 * Civ.YEAR, r = Math.max(0.9, s * (child ? 0.13 : 0.2)), nat = w.nations[p.nation];
       c.fillStyle = p.jail > 0 ? '#8b97c4' : p.job === 'police' ? '#2b55d6' : p.job === 'doctor' ? '#ffffff' : p.office ? '#ffd24a' : p.soldier && s > 5 ? '#ff7a5a' : child ? '#ffffff' : p.sick > 0.3 ? '#9be37a' : (L === 'political' && nat) ? `rgb(${nat.rgb[0]},${nat.rgb[1]},${nat.rgb[2]})` : p.female ? '#ff9ecb' : '#6ea0ff';
       c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); if (r < 2) continue; if (nat && s > 6) { c.strokeStyle = `rgba(${nat.rgb[0]},${nat.rgb[1]},${nat.rgb[2]},.9)`; c.lineWidth = Math.max(1, r * 0.35); c.stroke(); }
       if (p.office) { c.fillStyle = '#ffd24a'; c.font = `${Math.max(8, s * 0.7)}px system-ui`; c.textAlign = 'center'; c.fillText('♛', x, y - r - 2); }

@@ -2,8 +2,8 @@
 // god powers, scenarios and the export tools. (Map drawing is in ui_map.js, floating windows in ui_windows.js.)
 (function (G) {
   const { Civ, Brain, Viz, UIMap, Win } = G, $ = id => document.getElementById(id), TPD = Civ.TPD;
-  const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128, 256];
-  const S = { world: null, paused: false, sel: null, tool: 'inspect', speedIdx: 2, frame: 0, rateT: performance.now(), rateY: 0, logN: 0, acc: 0, lastFrame: performance.now(), pending: [], lastToast: 0, synth: null, lastHeard: 0, talkSeen: 0, toastCount: 0, pin: null, natSel: 0, scenario: 'balanced', night: true, bubbles: true, ioTab: 'json', legendKey: '' };
+  const SPEEDS = [0.01, 0.02, 0.035, 0.06, 0.1, 0.18, 0.3, 0.5, 1, 2, 4, 8, 16, 32, 64, 128, 256];   // ticks per frame; at 60 fps and 8 ticks per day the slowest makes one day last 13 s
+  const S = { world: null, paused: false, sel: null, tool: 'inspect', speedIdx: 7, frame: 0, rateT: performance.now(), rateY: 0, logN: 0, acc: 0, lastFrame: performance.now(), pending: [], lastToast: 0, synth: null, lastHeard: 0, talkSeen: 0, toastCount: 0, pin: null, natSel: 0, scenario: 'balanced', night: true, bubbles: true, ioTab: 'json', legendKey: '' };
   const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'], CICON = { greet: '👋', food: '🍖', danger: '⚠️', shelter: '🏠', sick: '🤒', love: '❤️', wood: '🪵', stone: '🪨' }, TERR = ['Deep sea', 'Shallows', 'Beach', 'Grassland', 'Forest', 'Hills', 'Mountains'];
   const SCENARIOS = {
     balanced: { name: 'Balanced world', nations: 4, opts: {}, desc: 'Four tribes on a varied land. A bit of everything.' },
@@ -34,8 +34,8 @@
     });
   }
   function newWorld(spec = {}) {
-    const sc = SCENARIOS[spec.scenario || S.scenario] || SCENARIOS.balanced, N = spec.nations || +$('nats').value || sc.nations, seed = spec.seed || +$('seed').value || 7, mapType = spec.mapType || $('mapType').value || 'continents', water = spec.water != null ? spec.water : +$('water').value / 100;
-    const w = new Civ.World(Object.assign({ seed, nations: N, mapType, water, brains: makeBrains((sc.opts.startK ? 30 : 14) * N, spec.brainJson) }, sc.opts));
+    const sc = SCENARIOS[spec.scenario || S.scenario] || SCENARIOS.balanced, N = spec.nations || +$('nats').value || sc.nations, seed = spec.seed || +$('seed').value || 7, mapType = spec.mapType || $('mapType').value || 'continents', size = spec.size || $('mapSize').value || 'small', water = spec.water != null ? spec.water : +$('water').value / 100;
+    const w = new Civ.World(Object.assign({ seed, nations: N, mapType, size, water, brains: makeBrains((sc.opts.startK ? 30 : 14) * N, spec.brainJson) }, sc.opts));
     S.world = w; S.sel = null; S.pin = null; S.natSel = 0; S.logN = 0; S.pending = []; S.talkSeen = 0; S.acc = 0; S.dictKey = ''; $('log').innerHTML = ''; $('days').innerHTML = ''; $('toasts').innerHTML = ''; $('banner').style.display = 'none';
     w.onDay = rep => { S.pending.push(rep); };
     w.log(`${N} tribe${N > 1 ? 's' : ''} begin${N > 1 ? '' : 's'}: ${w.liveNations().map(n => n.name).join(', ')}. They have no words yet. The Stone Age dawns.`, 'era');
@@ -137,6 +137,7 @@
       $('stockTable').innerHTML = `<thead><tr><th>nation</th>${G.map(g => `<th title="${g}">${icons[g]}</th>`).join('')}<th title="yield bonus from tools">🔧</th><th title="tariff">tariff</th></tr></thead><tbody>` + live.map(n => { w.res(n); return `<tr><td><span class="swatch" style="background:${n.color}"></span>${n.name}</td>${G.map(g => `<td>${n.stock[g].toFixed(0)}</td>`).join('')}<td>+${(n.toolBonus * 100).toFixed(0)}%</td><td>${pct(n.tariff)}</td></tr>`; }).join('') + '</tbody>';
       const rt = Object.values(w.routes).sort((x, y) => y.value - x.value).slice(0, 8); $('routes').innerHTML = rt.length ? rt.map(r => { const a1 = w.nations[r.from], b1 = w.nations[r.to]; return `<div><b>${a1.name}</b> → <b>${b1.name}</b> <span class="dimtxt">${Object.entries(r.goods).map(([g, q]) => q.toFixed(0) + ' ' + g).join(', ')} · ${r.value.toFixed(0)}c</span></div>`; }).join('') : '<span class="dimtxt">no trade routes yet: nations need a shared border or ports, and surplus to sell</span>';
       const emb = live.flatMap(n => n.embargo.map(id => `${n.name} bans trade with ${(w.nations[id] || {}).name}`)); $('embargoes').innerHTML = emb.length ? emb.map(e => `<div class="bad">${e}</div>`).join('') : '<span class="dimtxt">no embargoes</span>';
+      $('fleet').innerHTML = (w.ships && w.ships.length) ? live.map(n => { const ss = w.shipsOf(n); if (!ss.length) return ''; const sea = ss.filter(x => x.state !== 'idle'), crew = ss.reduce((a, x) => a + x.aboard.length, 0); return `<div><span class="swatch" style="background:${n.color}"></span><b>${n.name}</b> ${ss.length} ${ss.some(x => !x.canoe) ? 'ships' : 'canoes'}, ${sea.length} at sea${crew ? ', ' + crew + ' settlers aboard' : ''} <span class="dimtxt">${n.colonies || 0} colonies sent</span></div>`; }).join('') || '<span class="dimtxt">none</span>' : '<span class="dimtxt">no boats yet: tribes build canoes once they learn them, ships after sailing</span>';
       const bt = {}; for (const b of w.buildings) if (b.type && Civ.RES_BUILDINGS[b.type]) bt[b.type] = (bt[b.type] || 0) + 1; $('newBuildings').innerHTML = Object.keys(Civ.RES_BUILDINGS).map(t => `<span class="chip" title="${Civ.RES_BUILDINGS[t].label}">${Civ.RES_BUILDINGS[t].label} <b>${bt[t] || 0}</b></span>`).join(' ');
     }
   }
@@ -152,7 +153,7 @@
     const w = S.world, e = Civ.ERAS[w.era], ps = w.people;
     $('outbreaks').innerHTML = w.outbreaks.filter(o => o.id > 0 || o.infected).map(o => ({ o, a: ps.filter(p => p.sick > 0 && p.disease === o.id).length })).reverse().map(({ o, a }) => `<tr><td>${o.name}</td><td>Y${Math.floor(o.start)}</td><td style="color:${a ? '#ff9a6b' : 'inherit'}">${a}</td><td>${o.dead}</td><td>${o.recovered}</td></tr>`).join('') || '<tr><td colspan="5" class="hint">No outbreaks yet.</td></tr>';
     const dummy = { x: 0, y: 0, health: 1, fatigue: 0, tr: { str: 1, int: 1, hard: 1, fert: 1 } }; $('riskEra').textContent = '· ' + e.name;
-    $('risks').innerHTML = ['hunt', 'mine', 'chop', 'build', 'wade', 'steal', 'attack', 'childbirth'].map(k => { const r = Civ.riskOf(w, dummy, k); return `<div>${r ? r.text : k}</div>`; }).join('');
+    $('risks').innerHTML = ['hunt', 'mine', 'chop', 'build', 'wade', 'sea', 'battle', 'steal', 'attack', 'childbirth'].map(k => { const r = Civ.riskOf(w, dummy, k); return `<div>${r ? r.text : k}</div>`; }).join('');
     $('obits').innerHTML = w.obits.slice(-14).reverse().map(o => `<div style="padding:2px 0;border-bottom:1px solid var(--line)"><b>${o.name}</b>, ${o.age} — ${o.detail} <span class="hint">(Y${o.year}, gen ${o.gen})</span></div>`).join('') || '<div class="hint">No one has died yet.</div>';
   }
   function renderLog() { const w = S.world; while (S.logN < w.events.length) { const ev = w.events[S.logN++]; $('log').insertAdjacentHTML('afterbegin', `<div class="${ev.kind}"><b>Y${ev.year.toLocaleString()}</b> ${ev.text}</div>`); } }
@@ -279,10 +280,10 @@
     else { S.pin = S.pin && S.pin.x === tx && S.pin.y === ty ? null : { x: tx, y: ty }; }
     const nid = w.owner[ty * Civ.W + tx]; if (nid) S.natSel = nid; if (!best) { if (S.pin) Win.open('place'); else if (Win.isOpen('place')) Win.close('place'); } renderPanels(true);
   };
-  const spd = () => { S.speedIdx = +$('speed').value; $('speedV').textContent = SPEEDS[S.speedIdx] + ' ticks/frame'; $('spLabel').textContent = '×' + SPEEDS[S.speedIdx]; };
+  const spd = () => { S.speedIdx = +$('speed').value; const sp = SPEEDS[S.speedIdx], dps = sp * 60 / TPD; $('speedV').textContent = sp + ' ticks/frame · ' + (dps >= 1 ? dps.toFixed(dps < 10 ? 1 : 0) + ' days/s' : '1 day = ' + (1 / dps).toFixed(0) + ' s'); $('spLabel').textContent = '×' + sp; };
   function setSpeed(d) { $('speed').value = Math.max(0, Math.min(SPEEDS.length - 1, +$('speed').value + d)); spd(); }
   function togglePause() { S.paused = !S.paused; $('play').textContent = S.paused ? 'Resume' : 'Pause'; }
-  $('speed').oninput = spd; spd(); $('spSlow').onclick = () => setSpeed(-1); $('spFast').onclick = () => setSpeed(1); $('play').onclick = togglePause;
+  $('speed').max = SPEEDS.length - 1; $('speed').value = S.speedIdx; $('speed').oninput = spd; spd(); $('spSlow').onclick = () => setSpeed(-1); $('spFast').onclick = () => setSpeed(1); $('play').onclick = togglePause;
   $('plusDay').onclick = () => { const w = S.world, t0 = w.tick; while (w.tick < t0 + TPD && w.people.length) w.step(); };
   $('plusYear').onclick = () => { const w = S.world, t0 = w.tick; while (w.tick < t0 + Civ.YEAR && w.people.length) w.step(); };
   $('fitBtn').onclick = () => UIMap.fit(); const toggleHud = () => document.body.classList.toggle('nohud'); $('hudBtn').onclick = toggleHud;

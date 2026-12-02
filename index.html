@@ -41,11 +41,12 @@
   <div class="tp-grid"><span>Day <b id="tpDay">1</b></span><span>Clock <b id="tpClock">00:00</b></span><span>Temp <b id="tpTemp"></b></span><span>Languages <b id="tpLangs"></b></span><span>Sick <b id="tpSick"></b></span><span>Dead <b id="tpDead"></b></span></div>
   <div class="tp-mode" id="tpMode"></div>
   <div class="row" style="margin-top:6px"><button id="plusDay" title="+1 day">+1 day</button><button id="plusYear" title="+1 year">+1 year</button></div>
-  <label>Speed <span class="v" id="speedV"></span></label><input type="range" id="speed" min="0" max="11" value="2"><div class="hint" id="rate"></div>
+  <label>Speed <span class="v" id="speedV"></span></label><input type="range" id="speed" min="0" max="16" value="7"><div class="hint" id="rate"></div>
   <div class="tp-know"><div class="erabar" id="eraBar"></div><div id="eraProg"></div></div>
   <div class="sec">New world</div>
   <label>Scenario</label><select id="scenario"></select><div class="hint" id="scenarioDesc"></div>
-  <label>Nations <span class="v" id="natsV"></span></label><input type="range" id="nats" min="1" max="6" value="4">
+  <label>Nations <span class="v" id="natsV"></span></label><input type="range" id="nats" min="1" max="12" value="4">
+  <label>Map size</label><select id="mapSize"><option value="small">Small (128 × 84)</option><option value="medium">Medium (192 × 126)</option><option value="large">Large (256 × 168, slower)</option></select>
   <label>Map type</label><select id="mapType"></select><div class="hint" id="mapDesc"></div>
   <label>Sea share <span class="v" id="waterV"></span></label><input type="range" id="water" min="30" max="85" value="60">
   <label>Seed <span class="v" id="seedV"></span></label><div class="row"><input type="number" id="seed" min="1" max="999999" value="7" style="flex:1"><button id="dice" title="Random seed" style="flex:none">🎲</button></div>
@@ -85,6 +86,7 @@
   <table class="t"><thead><tr><th>good</th><th>price</th><th>stock</th></tr></thead><tbody id="prices"></tbody></table><div class="hint" id="priceNote"></div><div class="sec">Workforce</div><div id="work"></div>
   <div class="sec">Stockpiles <span class="hint">metal, coal, salt, clay</span></div><table class="t" id="stockTable"></table>
   <div class="sec">Trade routes</div><div id="routes" class="small"></div><div class="sec">Embargoes</div><div id="embargoes" class="small"></div>
+  <div class="sec">Fleets <span class="hint">canoes and ships carry settlers and trade</span></div><div id="fleet" class="small"></div>
   <div class="sec">Industry and civic buildings</div><div id="newBuildings" class="small"></div>
  </section>
  <section data-win="infra" data-title="Progress" data-w="400">
@@ -125,5 +127,5 @@
   <div class="sec">Notable people</div><div id="notables" class="small"></div>
  </section>
 </div>
-<script src="js/kernels_wasm.js"></script><script src="js/kernels.js"></script><script src="js/nn.js"></script><script src="js/viz.js"></script><script src="js/audio.js"></script><script src="js/worldgen.js"></script><script src="js/civ.js"></script><script src="js/civ_econ.js"></script><script src="js/civ_lang.js"></script><script src="js/civ_nations.js"></script><script src="js/civ_gov.js"></script><script src="js/civ_war.js"></script><script src="js/civ_events.js"></script><script src="js/civ_resources.js"></script><script src="js/export.js"></script><script src="js/founders.js"></script><script src="js/ui_windows.js"></script><script src="js/ui_map.js"></script><script src="js/app.js"></script>
+<script src="js/kernels_wasm.js"></script><script src="js/kernels.js"></script><script src="js/nn.js"></script><script src="js/viz.js"></script><script src="js/audio.js"></script><script src="js/worldgen.js"></script><script src="js/civ.js"></script><script src="js/civ_econ.js"></script><script src="js/civ_lang.js"></script><script src="js/civ_nations.js"></script><script src="js/civ_gov.js"></script><script src="js/civ_war.js"></script><script src="js/civ_events.js"></script><script src="js/civ_resources.js"></script><script src="js/civ_sea.js"></script><script src="js/export.js"></script><script src="js/founders.js"></script><script src="js/ui_windows.js"></script><script src="js/ui_map.js"></script><script src="js/app.js"></script>
 </body></html>

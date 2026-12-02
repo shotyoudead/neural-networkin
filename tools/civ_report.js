@@ -1,5 +1,5 @@
 // Diagnostic: run the world and print society statistics. usage: node lab/civ_report.js [oracle|founders.json] [years] [seed]
-const fs = require('fs'); ['kernels_wasm.js','kernels.js','worldgen.js','nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js', 'civ_gov.js', 'civ_war.js','civ_events.js','civ_resources.js'].forEach(f => require('../js/' + f));
+const fs = require('fs'); ['kernels_wasm.js','kernels.js','worldgen.js','nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js', 'civ_gov.js', 'civ_war.js','civ_events.js','civ_resources.js','civ_sea.js'].forEach(f => require('../js/' + f));
 const { Civ, Brain } = globalThis, { OracleBrain } = require('./oracle_civ');
 const who = process.argv[2] || 'oracle', years = +process.argv[3] || 300, seed = +process.argv[4] || 3;
 let brains; if (who === 'oracle') brains = Array.from({ length: 36 }, () => new OracleBrain()); else { const f = JSON.parse(fs.readFileSync(who)); brains = Array.from({ length: 36 }, (_, i) => Brain.fromJSON(f[i % f.length])); }

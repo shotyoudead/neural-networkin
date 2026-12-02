@@ -1,7 +1,9 @@
 // Living world, part 4: nations. Several founding tribes start at distant fertile sites; each becomes a country with a
 // capital, territory around its settlements, its own treasury, laws, ruler and language. (Government and war are layered on top.)
 (function (G) {
-  const { Civ, Brain } = G, { World, W, H, T, YEAR, ERAS, clamp } = Civ;
+  const { Civ, Brain } = G, { World, T, YEAR, ERAS, clamp } = Civ;
+  let W = Civ.W, H = Civ.H; Civ._hooks.push(() => { W = Civ.W; H = Civ.H; });
+
   const SYL = ['ka', 'ru', 'mo', 'ta', 'ni', 'lo', 'sa', 'be', 'or', 'an', 'el', 'ur', 'gi', 'da', 'ze', 'mi', 'va', 'ho', 'ke', 'ra'], END = ['land', 'ia', 'mark', 'ora', 'heim', 'stan', 'ria', 'dor'];
   function hslToRgb(h, s, l) { h /= 360; const f = n => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)]; }
 

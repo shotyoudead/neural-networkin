@@ -2,7 +2,7 @@
 // altitude, moisture from the sea and noise), nine biomes, drainage-correct rivers (priority-flood) and natural lakes.
 // Pure function of (seed, options): returns tile arrays for the simulation plus a smooth elevation field the renderer upsamples.
 (function (G) {
-  const W = 128, H = 84, N = W * H, T = { DEEP: 0, WATER: 1, SAND: 2, GRASS: 3, FOREST: 4, HILL: 5, MOUNT: 6 };
+  let W = 128, H = 84, N = W * H, AF = 1, RS = 1; const T = { DEEP: 0, WATER: 1, SAND: 2, GRASS: 3, FOREST: 4, HILL: 5, MOUNT: 6 };
   const B = { deep: 0, water: 1, beach: 2, desert: 3, grass: 4, savanna: 5, forest: 6, taiga: 7, tundra: 8, jungle: 9, hills: 10, mount: 11 };
   const BIOME_NAME = ['Deep sea', 'Shallows', 'Beach', 'Desert', 'Grassland', 'Savanna', 'Forest', 'Taiga', 'Tundra', 'Jungle', 'Hills', 'Mountains'];
 
@@ -17,19 +17,20 @@
   // ---------------------------------------------------------------- map types: where land wants to be
   // water: default share of the map that is sea; blobs(rnd) -> [{x,y,rx,ry}] in tile units
   const TYPES = {
-    continents: { name: 'Continents', water: 0.60, desc: 'Three or four continents with seas between them.', blobs: r => scatter(r, 4, 0.16, 0.2) },
-    pangaea: { name: 'Pangaea', water: 0.50, desc: 'One huge supercontinent: everyone shares the land.', blobs: r => [{ x: W / 2 + (r() - 0.5) * 10, y: H / 2 + (r() - 0.5) * 6, rx: W * 0.36, ry: H * 0.38 }, ...scatter(r, 2, 0.1, 0.12)] },
+    continents: { name: 'Continents', water: 0.60, desc: 'Three or four continents with seas between them.', blobs: r => scatter(r, Math.round(4 * Math.sqrt(AF)), 0.16 * RS, 0.2 * RS) },
+    pangaea: { name: 'Pangaea', water: 0.50, desc: 'One huge supercontinent: everyone shares the land.', blobs: r => [{ x: W / 2 + (r() - 0.5) * 10, y: H / 2 + (r() - 0.5) * 6, rx: W * 0.36, ry: H * 0.38 }, ...scatter(r, Math.round(2 * Math.sqrt(AF)), 0.1 * RS, 0.12 * RS)] },
     twin: { name: 'Twin continents', water: 0.58, desc: 'Two large continents facing each other across an ocean.', blobs: r => [{ x: W * 0.27, y: H * (0.42 + r() * 0.16), rx: W * 0.2, ry: H * 0.34 }, { x: W * 0.73, y: H * (0.42 + r() * 0.16), rx: W * 0.2, ry: H * 0.34 }] },
-    islands: { name: 'Large islands', water: 0.68, desc: 'A scatter of big islands: sea trade and naval power matter.', blobs: r => scatter(r, 9, 0.09, 0.14) },
-    archipelago: { name: 'Archipelago', water: 0.76, desc: 'Many small islands and little land: tight, crowded, seafaring worlds.', blobs: r => scatter(r, 22, 0.04, 0.075) },
+    islands: { name: 'Large islands', water: 0.68, desc: 'A scatter of big islands: sea trade and naval power matter.', blobs: r => scatter(r, Math.round(9 * Math.sqrt(AF)), 0.09 * RS, 0.14 * RS) },
+    archipelago: { name: 'Archipelago', water: 0.76, desc: 'Many small islands and little land: tight, crowded, seafaring worlds.', blobs: r => scatter(r, Math.round(22 * Math.sqrt(AF)), 0.04 * RS, 0.075 * RS) },
     inland: { name: 'Inland sea', water: 0.50, desc: 'A ring of land around a great inland sea.', ring: true, blobs: () => [] },
     lakes: { name: 'Lake lands', water: 0.34, desc: 'Mostly land, broken by many lakes and rivers.', blobs: r => [{ x: W / 2, y: H / 2, rx: W * 0.5, ry: H * 0.5 }] },
   };
   function scatter(r, n, lo, hi) {                        // blobs kept apart by rejection sampling
-    const out = []; for (let k = 0, tries = 0; out.length < n && tries < 600; tries++) { const b = { x: W * (0.12 + r() * 0.76), y: H * (0.14 + r() * 0.72), rx: W * (lo + r() * (hi - lo)) }; b.ry = b.rx * (0.7 + r() * 0.5) * (W / H) * 0.62;
-      if (out.every(o => Math.hypot((o.x - b.x) / (o.rx + b.rx), (o.y - b.y) / (o.ry + b.ry)) > 0.78)) out.push(b); void k; } return out; }
+    const out = []; for (let k = 0, tries = 0; out.length < n && tries < 1500; tries++) { const b = { x: W * (0.12 + r() * 0.76), y: H * (0.14 + r() * 0.72), rx: W * (lo + r() * (hi - lo)) }; b.ry = b.rx * (0.7 + r() * 0.5) * (W / H) * 0.62;
+      if (out.every(o => Math.hypot((o.x - b.x) / (o.rx + b.rx), (o.y - b.y) / (o.ry + b.ry)) > (AF > 1.5 ? 1.0 : 0.78))) out.push(b); void k; } return out; }
 
   function generate(opts = {}) {
+    W = opts.W || 128; H = opts.H || 84; N = W * H; AF = N / 10752; RS = 1 / Math.pow(AF, 0.25);
     const seed = opts.seed || 1, typeKey = TYPES[opts.mapType] ? opts.mapType : 'continents', type = TYPES[typeKey];
     const waterFrac = Math.max(0.3, Math.min(0.85, opts.water != null ? opts.water : type.water)), rnd = prng(seed * 31 + 7), blobs = type.blobs(rnd);
     const E = new Float32Array(N), terrain = new Uint8Array(N), biome = new Uint8Array(N), river = new Uint8Array(N), temp = new Float32Array(N), moist = new Float32Array(N);
@@ -76,7 +77,7 @@
     const nb = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
     while (heap.length) { const i = pop(), x = i % W, y = (i / W) | 0; for (const [dx, dy] of nb) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; const j = yy * W + xx; if (seen[j]) continue; seen[j] = 1; down[j] = i; filled[j] = Math.max(E[j], filled[i] + 1e-4); push(j); } }
     const flow = new Uint16Array(N);                                                                                  // sources are high, wet land; each follows `down` to the sea
-    const srcs = []; for (let i = 0; i < N; i++) if (terrain[i] >= T.GRASS && E[i] > sea + (1 - sea) * 0.38 && moist[i] > 0.3) srcs.push(i); const want = Math.round((typeKey === 'pangaea' || typeKey === 'lakes' ? 12 : 8) * (1 - waterFrac + 0.4));
+    const srcs = []; for (let i = 0; i < N; i++) if (terrain[i] >= T.GRASS && E[i] > sea + (1 - sea) * 0.38 && moist[i] > 0.3) srcs.push(i); const want = Math.round((typeKey === 'pangaea' || typeKey === 'lakes' ? 12 : 8) * (1 - waterFrac + 0.4) * AF);
     for (let k = srcs.length; k > 1; k--) { const j = Math.floor(rnd() * k); [srcs[k - 1], srcs[j]] = [srcs[j], srcs[k - 1]]; }
     const picked = []; for (const s0 of srcs) { if (picked.length >= want) break; const x = s0 % W, y = (s0 / W) | 0; if (picked.every(p => Math.hypot((p % W) - x, ((p / W) | 0) - y) > 9)) picked.push(s0); }
     for (const s0 of picked) { let i = s0, guard = 0; while (i >= 0 && terrain[i] > T.WATER && guard++ < 260) { flow[i]++; i = down[i]; } }
@@ -87,14 +88,16 @@
     const fmax = new Float32Array(N), wmax = new Float32Array(N), smax = new Float32Array(N), riverside = new Uint8Array(N);
     for (let i = 0; i < N; i++) if (river[i] || terrain[i] === T.WATER) { const x = i % W, y = (i / W) | 0; for (const [dx, dy] of nb.slice(0, 4)) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H) riverside[yy * W + xx] = 1; } }
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x, r = hash(x, y, seed + 5), b = biome[i];
-      if (terrain[i] === T.WATER) fmax[i] = river[i] ? 5 : 4; else if (b === B.beach) fmax[i] = 1.2; else if (b === B.desert) fmax[i] = 0.6; else if (b === B.grass) fmax[i] = 4.5 + r; else if (b === B.savanna) fmax[i] = 3.4 + r;
+      if (terrain[i] === T.WATER) fmax[i] = river[i] ? 5 : 0; else if (b === B.beach) fmax[i] = 1.2; else if (b === B.desert) fmax[i] = 0.6; else if (b === B.grass) fmax[i] = 4.5 + r; else if (b === B.savanna) fmax[i] = 3.4 + r;
       else if (b === B.tundra) fmax[i] = 1.6; else if (b === B.forest) { fmax[i] = 5.5; wmax[i] = 10 + r * 4; } else if (b === B.taiga) { fmax[i] = 3.5; wmax[i] = 8 + r * 3; } else if (b === B.jungle) { fmax[i] = 6; wmax[i] = 14 + r * 4; }
       else if (b === B.hills) { fmax[i] = 2; wmax[i] = 3; smax[i] = 8 + r * 3; } else if (b === B.mount) smax[i] = 16 + r * 6;
       if (riverside[i] && terrain[i] !== T.WATER && fmax[i] > 0) fmax[i] *= 1.3; }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (terrain[i] < T.SAND) continue; const coast = (x > 0 && terrain[i - 1] <= T.WATER && !river[i - 1]) || (x < W - 1 && terrain[i + 1] <= T.WATER && !river[i + 1]) || (y > 0 && terrain[i - W] <= T.WATER && !river[i - W]) || (y < H - 1 && terrain[i + W] <= T.WATER && !river[i + W]); if (coast && terrain[i] <= T.FOREST) fmax[i] = fmax[i] * 1.2 + 1.9; }   // fishing and shellfish on the shore
 
+    const FB = G.FOOD_BOOST || 1; if (FB !== 1) for (let i = 0; i < N; i++) if (terrain[i] >= T.SAND) fmax[i] *= FB;
     // 6. report: land share and the biggest landmass
     let land = 0; for (let i = 0; i < N; i++) if (terrain[i] >= T.SAND) land++;
-    return { terrain, biome, river, elev: E, sea, temp, moist, fmax, wmax, smax, type: typeKey, water: waterFrac, land: land / N, T, B };
+    return { terrain, biome, river, elev: E, sea, temp, moist, fmax, wmax, smax, type: typeKey, water: waterFrac, land: land / N, T, B, W, H };
   }
 
   // landmasses (4-connected): sizes, largest first
@@ -102,5 +105,5 @@
     for (let s = 0; s < N; s++) { if (seen[s] || terrain[s] < T.SAND) continue; let n = 0; const st = [s]; seen[s] = 1; while (st.length) { const i = st.pop(); n++; const x = i % W, y = (i / W) | 0; for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1]) if (j >= 0 && !seen[j] && terrain[j] >= T.SAND) { seen[j] = 1; st.push(j); } } sizes.push(n); }
     return sizes.sort((a, b) => b - a); }
 
-  G.WorldGen = { generate, landmasses, TYPES, BIOME_NAME, B, hash, vnoise, fbm, W, H };
+  G.WorldGen = { generate, landmasses, TYPES, BIOME_NAME, B, hash, vnoise, fbm };
 })(typeof window !== 'undefined' ? window : globalThis);

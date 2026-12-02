@@ -23,7 +23,8 @@ Data-driven content that reuses existing rules, so it was the fastest way to add
 - ✅ New generator with 7 map types, sea-share slider, numeric/random seed, climate, 9 biomes, rivers and lakes (`js/worldgen.js`).
 - ✅ High-resolution terrain renderer: 8 px/tile baked (4/8/12 selectable), smooth coasts, hillshading, snow, canopy and rock texture; zoom-in patch up to 32 px/tile.
 - ✅ Smoothed territory borders, overlays clipped to the land.
-- ☐ Next: ships so separate islands can meet; a bigger simulation grid (the sim is still 128 x 84 tiles; resolution here is visual); erosion and volcanic islands; a map preview before starting a world.
+- ✅ Bigger simulation maps (small / medium / large), sea and lakes impassable on foot, canoes and ships with colonies, trade by sea, shipwreck risk, updated risk table.
+- ☐ Next: naval war and piracy, island-hopping exploration and fog of war, faster large maps (more of the per-person work in Rust), erosion and volcanic islands, a map preview before starting a world.
 
 ## Content pack 3 — "Culture and belief"
 - ☐ Per-nation beliefs, taboos, traditions, festivals, art and music styles.

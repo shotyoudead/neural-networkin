@@ -1,7 +1,9 @@
 // Living world, part 2: inventions, daily reports, outbreak tracking, jobs, economy (coins, market, taxes, wages),
 // emergent roads, and the infrastructure evaluation ("which age is this society's infrastructure in?").
 (function (G) {
-  const { Civ } = G, { World, ERAS, TPD, DPY, YEAR, clamp, A, W, H, T, BEDS } = Civ;
+  const { Civ } = G, { World, ERAS, TPD, DPY, YEAR, clamp, A, T, BEDS } = Civ;
+  let W = Civ.W, H = Civ.H; Civ._hooks.push(() => { W = Civ.W; H = Civ.H; });
+
   const INVENTIONS = [
     { id: 'tools', name: 'Stone tools', k: 2, desc: 'Sharper flakes make gathering a little faster', fx: { yield: 0.05 } },
     { id: 'fire', name: 'Controlled fire', k: 6, desc: 'Campfires warm and protect the tribe', fx: { med: 0.01, safety: -0.03 } },
@@ -105,7 +107,7 @@
 
     // ---- one day passes: economy, inventions, report
     dailyTick() {
-      if (this.census) this.census(); this.checkInventions(); this.dailyEcon(); this.publicWorks(); if (this.buildWorks) { this.buildWorks(); this.staffWorks(); this.dailyResources(); if (this.dayNo % 4 === 0) this.tradeTick(); } this.marketTrips(); this.farming(); this.spend(); if (this.warTick && this.dayNo % 4 === 0) this.warTick(); const rep = this.buildReport(); this.reports.push(rep); if (this.reports.length > 400) this.reports.shift();
+      if (this.census) this.census(); this.checkInventions(); this.dailyEcon(); this.publicWorks(); if (this.shipsDaily) this.shipsDaily(); if (this.buildWorks) { this.buildWorks(); this.staffWorks(); this.dailyResources(); if (this.dayNo % 4 === 0) this.tradeTick(); } this.marketTrips(); this.farming(); this.spend(); if (this.warTick && this.dayNo % 4 === 0) this.warTick(); const rep = this.buildReport(); this.reports.push(rep); if (this.reports.length > 400) this.reports.shift();
       this.today = {}; if (this.onDay) this.onDay(rep);
     },
     dailyEcon() {

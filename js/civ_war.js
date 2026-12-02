@@ -2,7 +2,9 @@
 // technology. Tension builds along borders; hawkish or desperate rulers declare war. Battles kill real soldiers, victors
 // capture settlements and the people in them, and wars end in peace, surrender or annexation.
 (function (G) {
-  const { Civ } = G, { World, YEAR, ERAS, W, H, clamp } = Civ;
+  const { Civ } = G, { World, YEAR, ERAS, clamp } = Civ;
+  let W = Civ.W, H = Civ.H; Civ._hooks.push(() => { W = Civ.W; H = Civ.H; });
+
   const TECH = [1, 1.15, 1.5, 2, 2.8, 4.2, 6.5], UNITS = ['warriors', 'bronze spearmen', 'iron legions', 'knights', 'musketeers', 'riflemen', 'armoured divisions'];
 
   Object.assign(World.prototype, {

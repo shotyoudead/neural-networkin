@@ -2,8 +2,9 @@
 // barracks, walls, ports, libraries, taverns, workshops, and trade routes between nations with tariffs and embargoes.
 // Everything runs at nation level once a day, on top of the existing economy; inventions unlock the buildings (see UNLOCK).
 (function (G) {
-  const Civ = G.Civ, World = Civ.World, W = Civ.W, H = Civ.H, YEAR = Civ.YEAR, TPD = Civ.TPD, ERAS = Civ.ERAS, T = Civ.T, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const Civ = G.Civ, World = Civ.World, YEAR = Civ.YEAR, TPD = Civ.TPD, ERAS = Civ.ERAS, T = Civ.T, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+  let W = Civ.W, H = Civ.H; Civ._hooks.push(() => { W = Civ.W; H = Civ.H; });
   // ---------------------------------------------------------------- data
   const DEPOSITS = {                          // kind code: name, invention that reveals it, base price per unit, stock kept for own use, colour
     1: { id: 'copper', name: 'Copper', know: 'copper', price: 2.0, keep: 12, col: '#d9824a' },
@@ -23,7 +24,7 @@
   };
   const NEW_JOBS = ['priest', 'smith', 'sailor', 'scholar', 'artisan', 'brewer'];                // ('miner' already existed)
   // which invention opens which building (several flags may share one invention)
-  const UNLOCK = { copper: ['mine', 'smithy'], granary: ['granary'], burial: ['temple'], bronze: ['barracks'], masonry: ['walls'], sailing: ['port'], alphabet: ['library'], brewing: ['tavern'], weaving: ['workshop'] };
+  const UNLOCK = { copper: ['mine', 'smithy'], granary: ['granary'], burial: ['temple'], bronze: ['barracks'], masonry: ['walls'], canoe: ['port'], alphabet: ['library'], brewing: ['tavern'], weaving: ['workshop'] };
   const WAGE_NEW = 0.3;
 
   // cheap deterministic hash so deposit layout never touches the world's random stream
@@ -36,7 +37,7 @@
       const near = (x, y, r, f) => { for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const xx = x + dx, yy = y + dy; if (xx > 0 && yy > 0 && xx < W - 1 && yy < H - 1 && f(this.terrain[yy * W + xx])) return true; } return false; };
       const ok = { 1: t => t === T.HILL || t === T.MOUNT, 2: t => t === T.HILL || t === T.MOUNT, 3: t => t === T.HILL || t === T.FOREST, 4: t => t === T.SAND, 5: t => t === T.SAND || t === T.GRASS };
       for (const k of [1, 2, 3, 4, 5]) {
-        let placed = 0, tries = 0; const want = k === 3 ? 4 : 5;
+        let placed = 0, tries = 0; const want = Math.round((k === 3 ? 4 : 5) * this.area);
         while (placed < want && tries++ < 400) {
           const x = 4 + Math.floor(hash(this.seed, k * 100 + tries, 1) * (W - 8)), y = 4 + Math.floor(hash(this.seed, k * 100 + tries, 2) * (H - 8)), t = this.terrain[y * W + x];
           if (!ok[k](t) || this.dep[y * W + x]) continue; if ((k === 4 || k === 5) && !near(x, y, 2, tt => tt <= T.WATER)) continue;
@@ -137,10 +138,10 @@
       const live = this.liveNations(); if (live.length < 2) return; const mult = this.invSet.has('railways') ? 2 : 1, ports = n => this.countN('port', n.id) > 0;
       for (const a of live) for (const b of live) {
         if (a === b || this.atWar(a, b) || a.embargo.includes && (a.embargo.includes(b.id) || b.embargo.includes(a.id))) continue;
-        const linked = (ports(a) && ports(b)) || (this.contact && this.contact(a, b) > 0); if (!linked) continue; this.res(a); this.res(b);
+        const byLand = this.contact && this.contact(a, b) > 0, bySea = !byLand && ports(a) && ports(b) && (!this.river || (this.invSet.has('sailing') && this.shipsOf && (this.shipsOf(a).some(s => s.state === 'idle') || this.shipsOf(b).some(s => s.state === 'idle')))); if (!byLand && !bySea) continue; if (bySea && this.river && this.R() < 0.5) continue; this.res(a); this.res(b);
         for (const g of GOODS) { const d = DEPOSITS[KIND[g]]; if (a.stock[g] < d.keep + 3 || b.stock[g] > d.keep * 0.5) continue;
           const q = Math.min(6 * mult, a.stock[g] - d.keep), scarcity = clamp(1 - b.stock[g] / d.keep, 0, 1), price = d.price * (0.9 + 0.5 * scarcity), cost = q * price, duty = cost * b.tariff; if (b.treasury < cost + duty) continue;
-          a.stock[g] -= q; b.stock[g] += q; b.treasury -= cost + duty; a.treasury += cost; b.treasury += duty; a.income.trade += cost; b.income.trade += duty; this.tradeToday += cost;
+          if (bySea && this.river && !this.sailTrade(a, b)) continue; a.stock[g] -= q; b.stock[g] += q; b.treasury -= cost + duty; a.treasury += cost; b.treasury += duty; a.income.trade += cost; b.income.trade += duty; this.tradeToday += cost;
           const key = a.id + '>' + b.id, r = this.routes[key] || (this.routes[key] = { from: a.id, to: b.id, goods: {}, value: 0, year: this.year }); r.goods[g] = (r.goods[g] || 0) + q; r.value += cost; r.last = this.year;
           if (a.tension && a.tension[b.id] != null) { a.tension[b.id] = Math.max(0, a.tension[b.id] - 0.004 * q); if (b.tension) b.tension[a.id] = Math.max(0, (b.tension[a.id] || 0) - 0.004 * q); } }
       }
