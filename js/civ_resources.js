@@ -124,8 +124,6 @@
         // temple and tavern lift spirits, granary feeds in famine
         const tf = this.staffedFrac(nat, 'temple'), nt = this.countN('temple', nat.id), vf = this.staffedFrac(nat, 'tavern'), nv = this.countN('tavern', nat.id), calm = Math.min(1, (nt * tf * 55 + nv * vf * 35) / Math.max(30, pop));
         if (calm > 0) { for (const p of this.people) if (p.alive && p.nation === nat.id) { p.joy = Math.min(1, p.joy + 0.0014 * calm); p.stress = Math.max(0, p.stress - 0.0016 * calm); } nat.unrest = Math.max(0, nat.unrest - 0.0006 * calm); }
-        if (nat.granCd > 0) nat.granCd--; const ng = this.countN('granary', nat.id);
-        if (ng && nat.granCd <= 0 && nat.hunger > 0.5) { let fed = 0; const hungry = this.people.filter(p => p.alive && p.nation === nat.id && p.hunger > 0.6 && p.f < 1).sort((a, b) => b.hunger - a.hunger); for (const p of hungry) { if (fed >= 25 * ng) break; p.f = Math.min(14, p.f + 3); fed++; } if (fed) { nat.granCd = 30; nat.y.relief += 1; this.log(`${nat.name}'s granaries feed ${fed} hungry people`, ''); } }
         // sell surplus metal and salt to the home market; banks pay interest on a rich treasury
         for (const g of GOODS) { const d = DEPOSITS[KIND[g]], extra = S[g] - d.keep; if (extra > 1) { const q = extra * 0.15, v = q * d.price * 0.8; S[g] -= q; nat.treasury += v; inc.sales += v; } }
         let upkeep = 0; for (const b of this.buildings) if (b.type && b.nation === nat.id && BUILDINGS[b.type]) upkeep += b.type === 'walls' || b.type === 'barracks' ? 0.12 : 0.05; nat.treasury = Math.max(0, nat.treasury - upkeep); nat.upkeep = upkeep;   // buildings cost money to keep up

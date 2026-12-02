@@ -48,3 +48,20 @@ Data-driven content that reuses existing rules, so it was the fastest way to add
 - ☐ Save and load whole worlds (JSON/IndexedDB) and replay timelines.
 - ☐ Mobile/touch controls; accessibility (colour-blind map layers, keyboard-only panels).
 - ☐ Sound: ambient music per era, event stingers.
+
+## Food and Rust ✅
+- ✅ Spoilage, grain stores, harvest levy, rationing policies (player-settable), farms and a Food layer on the map.
+- ✅ Rust: regrowth, territory and sea-route kernels (small worlds 2.3x faster than JS).
+- ☐ Rust next: per-person needs and movement as arrays, then sense/act; target 5x on large maps.
+
+## Ideas to make the game more interactive (proposed)
+1. **Decrees**: spend "influence" to issue orders to a nation (build a granary here, found a colony, declare war, sue for peace, change taxes, move the capital), with consequences.
+2. **Adopt a person**: follow one citizen's life, give them nudges (go east, learn a trade, marry), and watch how their own brain answers.
+3. **Guide a nation**: pick one nation as yours, get goals and a score (population, happiness, knowledge, wonders) and events asking for decisions ("A prophet asks for a temple: yes / no").
+4. **Painting tools**: draw farms, roads, borders and walls on the map; place granaries and ports yourself.
+5. **Scenarios and goals**: win conditions (unite the continent, survive an ice age, reach the Industrial age before war) with stars.
+6. **Sandbox gods**: weather, disasters and miracles on a mana budget; spawn animals, seeds, plagues, prophets.
+7. **Notifications with choices**: alerts you can act on (famine in Elva: ration? send ships with grain?).
+8. **Time tools**: rewind to a save, branch a "what if" timeline, compare two timelines side by side.
+9. **Diplomacy table**: propose treaties, trade deals and marriages; AI answers by ruler personality.
+10. **Share and save**: world seeds, saved worlds, replays and screenshots of the chronicle.

@@ -107,7 +107,7 @@
 
     // ---- one day passes: economy, inventions, report
     dailyTick() {
-      if (this.census) this.census(); this.checkInventions(); this.dailyEcon(); this.publicWorks(); if (this.shipsDaily) this.shipsDaily(); if (this.buildWorks) { this.buildWorks(); this.staffWorks(); this.dailyResources(); if (this.dayNo % 4 === 0) this.tradeTick(); } this.marketTrips(); this.farming(); this.spend(); if (this.warTick && this.dayNo % 4 === 0) this.warTick(); const rep = this.buildReport(); this.reports.push(rep); if (this.reports.length > 400) this.reports.shift();
+      if (this.census) this.census(); this.checkInventions(); this.dailyEcon(); this.publicWorks(); if (this.shipsDaily) this.shipsDaily(); if (this.buildWorks) { this.buildWorks(); this.staffWorks(); this.dailyResources(); if (this.dayNo % 4 === 0) this.tradeTick(); } if (this.foodTick) this.foodTick(); this.marketTrips(); this.farming(); this.spend(); if (this.warTick && this.dayNo % 4 === 0) this.warTick(); const rep = this.buildReport(); this.reports.push(rep); if (this.reports.length > 400) this.reports.shift();
       this.today = {}; if (this.onDay) this.onDay(rep);
     },
     dailyEcon() {
@@ -154,7 +154,7 @@
       for (const pl of this.plots) {                                          // harvest
         const p = this.byId.get(pl.owner); if (!p || !p.alive) { continue; }
         const ym = era.yield * this.mods.yield * (0.6 + 0.5 * p.tr.str) * (1 + ((this.nations[p.nation] || {}).toolBonus || 0)), a = Math.min(this.food[pl.t], 0.12 * ym, 14 - p.f);
-        if (a > 0.005) { this.food[pl.t] -= a; p.f += a; p.cnt.forage += 3; this.produce('f', a, p.nation); } keep.push(pl);
+        if (a > 0.005) { this.food[pl.t] -= a; p.f += a; p.cnt.forage += 3; this.produce('f', a, p.nation); if (this.tithe) this.tithe(p, a); } keep.push(pl);
       }
       for (const p of this.people) p.plots = 0; for (const pl of keep) { const p = this.byId.get(pl.owner); if (p) p.plots++; } this.plots = keep;
     },

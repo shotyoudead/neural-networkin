@@ -14,6 +14,12 @@
     shoreWater(x, y) { for (const [dx, dy] of NB) if (this.seaTile(x + dx, y + dy)) return { x: x + dx, y: y + dy }; return null; },
     // breadth-first route over sea tiles, never cutting a land corner; returns [[x, y], ...] or null
     seaPath(from, goals) {
+      const K = globalThis.Kernels, eco = this._kOff && this._kOff.eco;
+      if (eco && K.enabled) {                                                                  // Rust breadth-first search
+        const N = W * H; if (!eco.seaReady) { for (let i = 0; i < N; i++) eco.sea[i] = this.isSea(i) ? 1 : 0; eco.seaReady = true; }
+        eco.goal.fill(0); for (const g of goals) eco.goal[g.y * W + g.x] = 1; const hit = K.x.sea_bfs(K.offset(eco.sea), K.offset(eco.goal), W, H, from.y * W + from.x, K.offset(eco.par), K.offset(eco.queue)); if (hit < 0) return null;
+        const path = []; for (let i = hit; i >= 0; i = eco.par[i]) path.push([i % W, (i / W) | 0]); return path.reverse();
+      }
       const N = W * H, par = this._sp && this._sp.length === N ? this._sp : (this._sp = new Int32Array(N)); par.fill(-2); const goalSet = new Set(goals.map(g => g.y * W + g.x)), s = from.y * W + from.x; if (!this.isSea(s)) return null;
       const q = [s]; par[s] = -1; let hit = -1;
       for (let h = 0; h < q.length; h++) { const i = q[h]; if (goalSet.has(i)) { hit = i; break; } const x = i % W, y = (i / W) | 0;

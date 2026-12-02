@@ -75,7 +75,7 @@
       this.K = 0; this.era = 0; this.people = []; this.buildings = []; this.events = []; this.stats = []; this.obits = []; this.graves = []; this.byId = new Map();
       this.births = 0; this.deaths = { starve: 0, cold: 0, age: 0, disease: 0, accident: 0, childbirth: 0, infant: 0, violence: 0, war: 0, other: 0 };
       this.eaten = 0; this.built = 0; this.shares = 0; this.taught = 0; this.drought = 0; this.crimes = 0; this.arrests = 0; this.thefts = 0; this.murders = 0; this.crimeYear = 0; this.accidents = 0; this.hospitalVisits = 0; this.couples = 0;
-      this.firsts = {}; this.milestone = 100; this.recentStarve = 0; this.hasPolice = false; this.staffed = 0; this.doctors = 0; this.officers = 0; this.nations = [null]; this.owner = new Uint8Array(W * H); this.totals = { terror: 0, overthrows: 0, dictators: 0, civilwars: 0, wars: 0, warDead: 0 }; this.wars = [];
+      this.firsts = {}; this.milestone = 100; this.recentStarve = 0; this.hasPolice = false; this.staffed = 0; this.doctors = 0; this.officers = 0; this.nations = [null]; this.owner = globalThis.Kernels ? globalThis.Kernels.array(Uint8Array, W * H, this) : new Uint8Array(W * H); this.totals = { terror: 0, overthrows: 0, dictators: 0, civilwars: 0, wars: 0, warDead: 0 }; this.wars = [];
       this.genTerrain(); if (this.river && !o.regrow) this.regrow = 1.3; this.bGrid = new Int16Array(W * H).fill(-1); this._kOff = this.kernelSetup(); if (this.initSystems) this.initSystems();
       const brains = o.brains || Array.from({ length: o.founders || 30 }, () => new Brain(N_IN, [24, 16], N_OUT, false));
       this.placeFounders(brains); if (this.opts.startK) this.headStart(this.opts.startK); this.sample();
@@ -103,8 +103,8 @@
     genTerrain() {
       const s = this.seed, N = W * H, K = globalThis.Kernels, A = K ? (T, n) => K.array(T, n, this) : (T, n) => new T(n);   // the arrays the Rust kernels read live in wasm memory
       this.terrain = A(Uint8Array, N); this.bType = A(Uint8Array, N);
-      const food = this.food = A(Float32Array, N), fmax = this.foodMax = new Float32Array(N), wood = this.wood = A(Float32Array, N), wmax = this.woodMax = new Float32Array(N);
-      const stone = this.stone = A(Float32Array, N), smax = this.stoneMax = new Float32Array(N); this.farm = new Uint8Array(N);
+      const food = this.food = A(Float32Array, N), fmax = this.foodMax = A(Float32Array, N), wood = this.wood = A(Float32Array, N), wmax = this.woodMax = A(Float32Array, N);
+      const stone = this.stone = A(Float32Array, N), smax = this.stoneMax = A(Float32Array, N); this.farm = A(Uint8Array, N);
       const WG = globalThis.WorldGen;
       if (WG && !this.opts.legacyTerrain) {                                                  // the world generator (js/worldgen.js): map types, climate, biomes, rivers, lakes
         const g = WG.generate({ seed: s, mapType: this.opts.mapType, water: this.opts.water, W, H }), fm = this.opts.foodMult || 1;
@@ -172,12 +172,17 @@
       for (let i = 0; i < n; i++) { const q = P[i]; q.ni = i; o.xs[i] = q.x; o.ys[i] = q.y; o.fl[i] = (q.female ? 1 : 0) | (q.ageT > lo && q.ageT < hi && !q.preg ? 2 : 0) | (q.cd === 0 ? 4 : 0) | (q.wanted > 0 ? 8 : 0) | (q.sick > 0.25 || q.injury > 0.3 ? 16 : 0); }
       const K = globalThis.Kernels; if (K.x.neigh_build(n, K.offset(o.xs), K.offset(o.ys), K.offset(o.fl))) o.n = n;
     }
+    ecoSetup(K) {                                                                            // buffers for the regrowth, territory and sea-route kernels (null: those run in JS)
+      const N = W * H, MAXST = 24000, o = a => K.offset(a); if (!o(this.foodMax) || !o(this.woodMax) || !o(this.stoneMax) || !o(this.farm) || !o(this.owner)) return null;
+      const best = K.array(Float32Array, N, this), stamps = K.array(Int32Array, MAXST * 4, this), sea = K.array(Uint8Array, N, this), goal = K.array(Uint8Array, N, this), par = K.array(Int32Array, N, this), queue = K.array(Int32Array, N, this);
+      if (![best, stamps, sea, goal, par, queue].every(a => o(a))) return null; return { best, stamps, sea, goal, par, queue, maxStamps: MAXST, seaReady: false };
+    }
     kernelSetup() {                                                                          // offsets of the shared arrays for the Rust tile-scan kernel (null: pure-JS path)
       const K = globalThis.Kernels; if (!K || !K.ok || !K.enabled) return null;
       const f = K.offset(this.food), w = K.offset(this.wood), s = K.offset(this.stone), t = K.offset(this.terrain), b = K.offset(this.bType), out = K.alloc(24 * 8, this);
       if (!f || !w || !s || !t || !b || !out) return null; const CAP = 8192, xs = K.array(Float64Array, CAP, this), ys = K.array(Float64Array, CAP, this), fl = K.array(Uint8Array, CAP, this), nout = K.alloc(14 * 8, this), lidx = K.alloc(96 * 4, this), ld = K.alloc(96 * 4, this);
       if (!K.offset(xs) || !K.offset(ys) || !K.offset(fl) || !nout || !lidx || !ld) return null;
-      return { food: f, wood: w, stone: s, terr: t, bt: b, out, ov: new Float64Array(K.mem.buffer, out, 24), xs, ys, fl, cap: CAP, n: 0, nout, nv: new Float64Array(K.mem.buffer, nout, 14), lidx, ld, li: new Uint32Array(K.mem.buffer, lidx, 96), ldv: new Float32Array(K.mem.buffer, ld, 96) };
+      const eco = this.ecoSetup(K); return { eco, food: f, wood: w, stone: s, terr: t, bt: b, out, ov: new Float64Array(K.mem.buffer, out, 24), xs, ys, fl, cap: CAP, n: 0, nout, nv: new Float64Array(K.mem.buffer, nout, 14), lidx, ld, li: new Uint32Array(K.mem.buffer, lidx, 96), ldv: new Float32Array(K.mem.buffer, ld, 96) };
     }
     sense(p, grid) {
       const KO = globalThis.Kernels && globalThis.Kernels.ok && globalThis.Kernels.enabled ? globalThis.Kernels : null;
@@ -284,7 +289,8 @@
     step() {
       if (this.tick % TPD === 0 && this.tick > 0 && this.dailyTick) this.dailyTick();
       const era = ERAS[this.era], g = this.growth() * (this.mods ? this.mods.farm : 1);
-      if (this.tick % 15 === 0) { const RG = 15, RGF = this.regrow || 1; for (let i = 0; i < W * H; i++) {                     // resources regrow every 15 ticks (x15): same rate, a third of the work
+      if (this.tick % 15 === 0 && this._kOff && this._kOff.eco && globalThis.Kernels.enabled) { const K = globalThis.Kernels, o = this._kOff, RG = 15; K.x.regrow(W * H, o.food, K.offset(this.foodMax), o.wood, K.offset(this.woodMax), o.stone, K.offset(this.stoneMax), K.offset(this.farm), era.farm * g * RG, 0.003 * g * RG * (this.regrow || 1), 0.0006 * RG, 0.00012 * RG); }
+      else if (this.tick % 15 === 0) { const RG = 15, RGF = this.regrow || 1; for (let i = 0; i < W * H; i++) {                     // resources regrow every 15 ticks (x15): same rate, a third of the work
         if (this.farm[i]) { if (this.food[i] < this.foodMax[i]) this.food[i] = Math.min(this.foodMax[i], this.food[i] + era.farm * g * RG); }
         else if (this.food[i] < this.foodMax[i]) this.food[i] = Math.min(this.foodMax[i], this.food[i] + 0.003 * g * RG * RGF);
         if (this.wood[i] < this.woodMax[i]) this.wood[i] = Math.min(this.woodMax[i], this.wood[i] + 0.0006 * RG);
@@ -561,7 +567,7 @@
     }
 
     yearly() {
-      const era = ERAS[this.era], n = this.people.length; void era; if (this.yearlyEcon) this.yearlyEcon(); if (this.governYear) this.governYear(); if (this.diplomacyYear) this.diplomacyYear(); if (this.tradeYear) this.tradeYear(); if (this.shipsYear) this.shipsYear(); if (this.eventsYear) this.eventsYear();
+      const era = ERAS[this.era], n = this.people.length; void era; if (this.yearlyEcon) this.yearlyEcon(); if (this.governYear) this.governYear(); if (this.diplomacyYear) this.diplomacyYear(); if (this.tradeYear) this.tradeYear(); if (this.shipsYear) this.shipsYear(); if (this.foodYear) this.foodYear(); if (this.eventsYear) this.eventsYear();
       if (!this.opts.noDisasters) {
         if (this.R() < 0.012 * (this.opts.disasterMult || 1)) { this.drought = 150; this.log('A drought withers the land', 'bad'); }
         if (this.R() < Math.pow(n / 450, 2) * 0.05 * (this.opts.disasterMult || 1) * (1 - this.medicine)) this.plague(null, null, 'A plague sweeps through the crowded settlements');

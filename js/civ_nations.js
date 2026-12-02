@@ -42,6 +42,15 @@
 
     // ---- territory: every land tile belongs to the nation whose settlement is nearest (within reach)
     updateTerritory() {
+      const K = globalThis.Kernels, eco = this._kOff && this._kOff.eco; let count = 0;
+      if (eco && K.enabled) {                                                                  // Rust: list the circles in order, one call stamps them all
+        const live = this.liveNations(), st = eco.stamps, add = (x, y, r, id) => { if (count < eco.maxStamps) { st[count * 4] = x; st[count * 4 + 1] = y; st[count * 4 + 2] = r; st[count * 4 + 3] = id; count++; } };
+        for (const nn of live) add(Math.round(nn.capital.x), Math.round(nn.capital.y), 9, nn.id);
+        for (const b of this.buildings) { if (!b.type || b.type === 'fire') continue; const nat = this.nations[b.nation]; if (!nat || !nat.alive) continue; add(b.x, b.y, 4 + (b.type === 'house' ? (b.tier >> 1) : 2), b.nation); }
+        K.x.territory(this._kOff.terr, K.offset(this.owner), K.offset(eco.best), W, H, K.offset(st), count); const own = this.owner;
+        for (const nn of live) { nn.tiles = 0; nn.cities = 0; } for (let i = 0; i < own.length; i++) if (own[i]) this.nations[own[i]].tiles++; for (const b of this.buildings) if (b.type === 'house' && this.nations[b.nation]) this.nations[b.nation].cities++;
+        this.ownerVer = (this.ownerVer || 0) + 1; this.nameLanguages(); return;
+      }
       const own = this.owner, best = this._best || (this._best = new Float32Array(W * H)), live = this.liveNations(); own.fill(0); best.fill(1e9);
       const stamp = (x, y, r, nid) => { for (let dy = -r; dy <= r; dy++) { const yy = y + dy; if (yy < 0 || yy >= H) continue; for (let dx = -r; dx <= r; dx++) { const xx = x + dx; if (xx < 0 || xx >= W) continue; const d2 = dx * dx + dy * dy; if (d2 > r * r) continue; const i = yy * W + xx; if (this.terrain[i] < T.SAND) continue; if (d2 < best[i]) { best[i] = d2; own[i] = nid; } } } };
       for (const n of live) stamp(Math.round(n.capital.x), Math.round(n.capital.y), 9, n.id);

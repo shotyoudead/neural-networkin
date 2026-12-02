@@ -4,7 +4,7 @@
   const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
   const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
   const C = { deep: hex('#143761'), water: hex('#2c75b0'), sand: hex('#dccb8e'), grassD: hex('#a3a45c'), grassL: hex('#58a040'), forest: hex('#2c6b34'), hill: hex('#8d8767'), mount: hex('#9ca2a8'), snow: hex('#eef3f6'), farm: hex('#d2b84c'), white: hex('#f2f6fa'), dry: hex('#c9b27a'), road: hex('#9a7b52'), ink: [20, 24, 40] };
-  const LAYERS = [['terrain', 'Terrain'], ['political', 'Political'], ['language', 'Language'], ['government', 'Government'], ['density', 'Population'], ['homes', 'Housing'], ['traffic', 'Traffic'], ['resources', 'Resources']];
+  const LAYERS = [['terrain', 'Terrain'], ['political', 'Political'], ['language', 'Language'], ['government', 'Government'], ['density', 'Population'], ['homes', 'Housing'], ['traffic', 'Traffic'], ['resources', 'Resources'], ['food', 'Food']];
   const GOVCOL = { monarchy: [230, 190, 70], republic: [90, 150, 240], dictatorship: [220, 70, 70] };
   const M = { cam: { x: W / 2, y: H / 2, s: 8 }, layer: 'terrain', S: null, smoke: [], lightR: 1, edges: [], edgeVer: -1, labels: [], sel: null, hover: null, drag: null, onClick: null, onHover: null, flash: 0 };
   // Terrain is baked once per world at R pixels per tile (smooth coasts, shading, texture); everything that changes (crops, roads, territory,
@@ -120,7 +120,7 @@
   function paintOverlay(w) {
     const d = ovImg.data, T = Civ.T, wint = w.winter ? 0.38 : (w.season > 0.65 ? 0.12 : 0), dr = w.drought > 0 ? 0.35 : 0, N = W * H, L = M.layer, own = w.owner, nat = w.nations, terr = w.terrain;
     const dens = L === 'density' ? new Float32Array(N) : null; if (dens) for (const p of w.people) { const i = Math.round(p.y) * W + Math.round(p.x); if (i >= 0 && i < N) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const j = i + dy * W + dx; if (j >= 0 && j < N) dens[j] += 0.3; } }
-    const polit = L === 'political' || L === 'language' || L === 'government', dim = L === 'density' || L === 'homes' || L === 'traffic' || L === 'resources';
+    const polit = L === 'political' || L === 'language' || L === 'government', dim = L === 'density' || L === 'homes' || L === 'traffic' || L === 'resources' || L === 'food';
     for (let i = 0; i < N; i++) {
       let r = 0, g = 0, b = 0, a = 0; const t = terr[i], o = i * 4;
       const over = (cr, cg, cb, ca) => { if (ca <= 0) return; const na = ca + a * (1 - ca); r = (cr * ca + r * a * (1 - ca)) / na; g = (cg * ca + g * a * (1 - ca)) / na; b = (cb * ca + b * a * (1 - ca)) / na; a = na; };
@@ -132,6 +132,7 @@
         } else over(20, 24, 40, 0.62);
         if (w.dep && w.dep[i]) { const kd = Civ.DEPOSITS[w.dep[i]], known = w.depKnown(w.dep[i]), col = hexRgb(kd.col); if (L === 'resources') over(col[0], col[1], col[2], known ? 0.95 : 0.12); else if (known) over(col[0], col[1], col[2], 0.5); }
         if (polit) { const n = nat[own[i]]; if (n) { let col = n.rgb; if (L === 'language') col = Civ.hslToRgb(langHue(n), 0.7, 0.55); else if (L === 'government') col = GOVCOL[n.gov] || n.rgb; over(col[0], col[1], col[2], 0.4); } }
+        else if (L === 'food') { const fm = w.foodMax[i]; if (fm > 0.8) { const r = Math.min(1, w.food[i] / fm); over(255 * (1 - r) * 1.1, 70 + 170 * r, 60 + 40 * r, 0.75 + (w.farm[i] ? 0.2 : 0)); } }
         else if (L === 'density') over(255, 170, 60, Math.min(1, dens[i]) * 0.9);
         else if (L === 'homes') { const bb = w.bGrid[i]; if (bb >= 0 && w.buildings[bb].type === 'house') over(255, 170, 60, 0.95); }
         else if (L === 'traffic') over(120, 220, 255, Math.min(1, w.traffic[i] / 40) * 0.9);
@@ -213,6 +214,11 @@
     c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(comp, ox, oy, W * s, H * s);
     wantPatch(w, s, ox, oy); if (patch.ok) { if (patch.dirty) composePatch(); c.drawImage(patch.comp, patch.x0 * s + ox, patch.y0 * s + oy, patch.tw * s, patch.th * s); }
     const vis = (x, y, m = 2) => { const sx = x * s + ox, sy = y * s + oy; return sx > -m * s && sx < innerWidth + m * s && sy > -m * s && sy < innerHeight + m * s; };
+    // farms: ploughed fields with furrows, green while the crop grows and gold when it is ripe
+    if (s >= 5 && w.plots && w.plots.length && L !== 'density' && L !== 'homes' && L !== 'traffic' && L !== 'resources') for (const pl of w.plots) { const t = pl.t, x = t % W, y = (t / W) | 0; if (!vis(x, y, 1)) continue; const ratio = Math.min(1, w.food[t] / Math.max(1, w.foodMax[t])), X = x * s + ox, Y = y * s + oy, ins = s * 0.07;
+      c.fillStyle = `rgb(${Math.round(78 + 150 * ratio)},${Math.round(128 + 52 * ratio)},${Math.round(52 + 12 * ratio)})`; c.fillRect(X + ins, Y + ins, s - 2 * ins, s - 2 * ins);
+      if (s >= 9) { c.strokeStyle = 'rgba(70,45,15,.38)'; c.lineWidth = Math.max(1, s * 0.035); c.beginPath(); const n = Math.max(3, Math.round(s / 4.5)); for (let k = 1; k < n; k++) { const yy = Y + ins + (s - 2 * ins) * k / n; c.moveTo(X + ins, yy); c.lineTo(X + s - ins, yy); } c.stroke(); }
+      c.strokeStyle = 'rgba(88,58,20,.75)'; c.lineWidth = Math.max(1, s * 0.05); c.strokeRect(X + ins, Y + ins, s - 2 * ins, s - 2 * ins); }
     // borders
     const polit = L === 'political' || L === 'language' || L === 'government' || s > 5;
     if (polit && M.paths && M.paths.length) { c.lineWidth = Math.max(1.2, s * 0.1); c.lineCap = 'round'; c.lineJoin = 'round'; for (const pa of M.paths) { const n = w.nations[pa.o]; c.strokeStyle = n ? (L === 'political' || s > 5 ? `rgba(${n.rgb[0]},${n.rgb[1]},${n.rgb[2]},.95)` : 'rgba(255,255,255,.4)') : 'rgba(255,255,255,.3)'; c.beginPath(); pa.pts.forEach((q, k) => { const X = q[0] * s + ox, Y = q[1] * s + oy; k ? c.lineTo(X, Y) : c.moveTo(X, Y); }); if (pa.closed) c.closePath(); c.stroke(); } }

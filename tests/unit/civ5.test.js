@@ -1,6 +1,6 @@
 // Content pack 2: deposits, buildings, jobs, production chains, trade routes.
 const { test } = require('node:test'), assert = require('node:assert/strict'), path = require('path'), fs = require('fs');
-['worldgen.js', 'nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js', 'civ_gov.js', 'civ_war.js', 'civ_events.js', 'civ_resources.js'].forEach(f => require(path.join(__dirname, '..', '..', 'js', f)));
+['worldgen.js', 'nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js', 'civ_gov.js', 'civ_war.js', 'civ_events.js', 'civ_resources.js', 'civ_sea.js', 'civ_food.js'].forEach(f => require(path.join(__dirname, '..', '..', 'js', f)));
 const { Civ, Brain } = globalThis, YEAR = Civ.YEAR, FOUNDERS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'founders.js'), 'utf8').match(/CIV_FOUNDERS = (.*);/s)[1]);
 const mk = (o = {}) => new Civ.World(Object.assign({ seed: 21, nations: 2, noEvents: true, brains: Array.from({ length: 60 }, (_, i) => Brain.fromJSON(FOUNDERS[i % FOUNDERS.length])) }, o));
 const know = (w, ...ids) => { for (const id of ids) { const inv = Civ.INVENTIONS.find(i => i.id === id); w.invSet.add(id); w.inventions.push({ id, name: inv.name, day: 0, year: 0 }); [].concat(inv.can || []).forEach(k => { w.can[k] = true; }); } };
@@ -30,7 +30,7 @@ test('smithy turns metal into tools that raise yields; tools wear out', () => {
 test('temples and taverns calm people; granaries feed the hungry in famine; library adds knowledge', () => {
   const w = mk(); know(w, 'burial', 'brewing', 'granary', 'alphabet'); grow(w, 14); const nat = w.liveNations()[0]; assert.ok(w.countN('temple', nat.id) + w.countN('tavern', nat.id) + w.countN('granary', nat.id) >= 2, 'civic buildings built'); w.staffWorks();
   const mine = w.people.filter(p => p.nation === nat.id); mine.forEach(p => { p.joy = 0.4; p.stress = 0.6; }); w.staffedFrac = () => 1; for (let i = 0; i < 30; i++) w.dailyResources(); assert.ok(mine.reduce((a, p) => a + p.joy, 0) / mine.length > 0.41 && mine.reduce((a, p) => a + p.stress, 0) / mine.length < 0.59, 'calmer');
-  if (!w.countN('granary', nat.id)) w.placeBuilding('granary', 20, 20, 1, nat.id); nat.hunger = 0.8; nat.granCd = 0; mine.forEach(p => { p.hunger = 0.9; p.f = 0; }); w.dailyResources(); assert.ok(mine.filter(p => p.f >= 3).length >= 1, 'granary fed people'); assert.ok(nat.granCd > 0);
+  if (!w.countN('granary', nat.id)) w.placeBuilding('granary', 20, 20, 1, nat.id); w.foodState(nat); nat.grain = 80; nat.hunger = 0.8; mine.forEach(p => { p.hunger = 0.9; p.f = 0; }); w.foodTick(); assert.ok(mine.filter(p => p.f >= 2).length >= 1, 'the stores fed people'); assert.ok(nat.grain < 80);
   if (!w.countN('library', nat.id)) w.placeBuilding('library', 22, 22, 1, nat.id); const K = w.K; for (let i = 0; i < 100; i++) w.dailyResources(); assert.ok(w.K > K, 'scholars add knowledge');
 });
 test('barracks, walls and weapons make armies stronger and cities harder to take', () => {

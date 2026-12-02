@@ -270,3 +270,87 @@ pub unsafe extern "C" fn neigh_list(me: usize, px: f64, py: f64, r2: f64, out_id
     }
     n
 }
+
+// ================================================================ ecology and geography kernels
+/// One regrowth round for every tile (the simulation calls it every 15 ticks): crops and wild food grow back towards their maximum,
+/// wood and stone slowly regenerate. Same arithmetic as the JS reference, in f64, stored as f32.
+#[no_mangle]
+pub unsafe extern "C" fn regrow(
+    n: usize, food: *mut f32, fmax: *const f32, wood: *mut f32, wmax: *const f32, stone: *mut f32, smax: *const f32, farm: *const u8,
+    farm_rate: f64, wild_rate: f64, wood_rate: f64, stone_rate: f64,
+) {
+    for i in 0..n {
+        let fm = *fmax.add(i) as f64;
+        let f = *food.add(i) as f64;
+        if *farm.add(i) != 0 {
+            if f < fm { let v = f + farm_rate; *food.add(i) = (if v < fm { v } else { fm }) as f32; }
+        } else if f < fm {
+            let v = f + wild_rate;
+            *food.add(i) = (if v < fm { v } else { fm }) as f32;
+        }
+        let wm = *wmax.add(i) as f64;
+        let w = *wood.add(i) as f64;
+        if w < wm { let v = w + wood_rate; *wood.add(i) = (if v < wm { v } else { wm }) as f32; }
+        let sm = *smax.add(i) as f64;
+        let s = *stone.add(i) as f64;
+        if s < sm { let v = s + stone_rate; *stone.add(i) = (if v < sm { v } else { sm }) as f32; }
+    }
+}
+
+/// Territory: every land tile belongs to the nation whose stamp (circle) is nearest. `stamps` holds x, y, radius, nation per entry, in the
+/// order they must be applied (ties go to the earlier stamp, as in the JS reference). `best` is scratch (f32 per tile).
+#[no_mangle]
+pub unsafe extern "C" fn territory(terrain: *const u8, own: *mut u8, best: *mut f32, w: i32, h: i32, stamps: *const i32, count: usize) {
+    let n = (w * h) as usize;
+    for i in 0..n { *own.add(i) = 0; *best.add(i) = 1e9; }
+    for k in 0..count {
+        let x = *stamps.add(k * 4);
+        let y = *stamps.add(k * 4 + 1);
+        let r = *stamps.add(k * 4 + 2);
+        let nid = *stamps.add(k * 4 + 3) as u8;
+        let r2 = r * r;
+        for dy in -r..=r {
+            let yy = y + dy;
+            if yy < 0 || yy >= h { continue; }
+            for dx in -r..=r {
+                let xx = x + dx;
+                if xx < 0 || xx >= w { continue; }
+                let d2 = dx * dx + dy * dy;
+                if d2 > r2 { continue; }
+                let i = (yy * w + xx) as usize;
+                if *terrain.add(i) < 2 { continue; }
+                let d = d2 as f32;
+                if d < *best.add(i) { *best.add(i) = d; *own.add(i) = nid; }
+            }
+        }
+    }
+}
+
+/// Breadth-first route over sea tiles (8-neighbour, never cutting a land corner). `sea` is 1 where a ship can sail, `goal` 1 at destination tiles.
+/// `par` and `queue` are scratch i32 buffers (one entry per tile). Returns the goal tile reached or -1; follow `par` back to the start (-1).
+#[no_mangle]
+pub unsafe extern "C" fn sea_bfs(sea: *const u8, goal: *const u8, w: i32, h: i32, start: i32, par: *mut i32, queue: *mut i32) -> i32 {
+    let n = (w * h) as usize;
+    for i in 0..n { *par.add(i) = -2; }
+    if *sea.add(start as usize) == 0 { return -1; }
+    let (mut head, mut tail) = (0usize, 0usize);
+    *queue.add(tail) = start; tail += 1; *par.add(start as usize) = -1;
+    let nb: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)];
+    while head < tail {
+        let i = *queue.add(head); head += 1;
+        if *goal.add(i as usize) != 0 { return i; }
+        let x = i % w;
+        let y = i / w;
+        for &(dx, dy) in nb.iter() {
+            let xx = x + dx;
+            let yy = y + dy;
+            if xx < 0 || yy < 0 || xx >= w || yy >= h { continue; }
+            let j = yy * w + xx;
+            if *par.add(j as usize) != -2 || *sea.add(j as usize) == 0 { continue; }
+            if dx != 0 && dy != 0 && (*sea.add((y * w + xx) as usize) == 0 || *sea.add((yy * w + x) as usize) == 0) { continue; }
+            *par.add(j as usize) = i;
+            *queue.add(tail) = j; tail += 1;
+        }
+    }
+    -1
+}

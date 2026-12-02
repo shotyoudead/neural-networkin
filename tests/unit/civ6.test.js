@@ -1,6 +1,6 @@
 // Sea and ships, map sizes, risks.
 const { test } = require('node:test'), assert = require('node:assert/strict'), path = require('path'), fs = require('fs');
-['worldgen.js', 'nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js', 'civ_gov.js', 'civ_war.js', 'civ_events.js', 'civ_resources.js', 'civ_sea.js'].forEach(f => require(path.join(__dirname, '..', '..', 'js', f)));
+['worldgen.js', 'nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js', 'civ_gov.js', 'civ_war.js', 'civ_events.js', 'civ_resources.js', 'civ_sea.js', 'civ_food.js'].forEach(f => require(path.join(__dirname, '..', '..', 'js', f)));
 const { Civ, Brain } = globalThis, YEAR = Civ.YEAR, T = Civ.T, FO = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'founders.js'), 'utf8').match(/CIV_FOUNDERS = (.*);/s)[1]);
 const idle = () => ({ genome: new Float32Array(8), acts: [], forward() { return new Float32Array(Civ.N_OUT).fill(-1); }, reset() { }, clone() { return idle(); } });
 const mk = (o = {}) => new Civ.World(Object.assign({ seed: 12, nations: 3, mapType: 'archipelago', noEvents: true, noDisasters: true, brains: Array.from({ length: 42 }, idle) }, o));

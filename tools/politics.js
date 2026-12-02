@@ -1,5 +1,5 @@
 // Political history of one world. usage: node tools/politics.js [years=300] [seed=100] [nations=4]
-const fs = require('fs'), path = require('path'); ['kernels_wasm.js','kernels.js','worldgen.js','nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js', 'civ_gov.js', 'civ_war.js','civ_events.js','civ_resources.js','civ_sea.js'].forEach(f => require('../js/' + f));
+const fs = require('fs'), path = require('path'); ['kernels_wasm.js','kernels.js','worldgen.js','nn.js', 'civ.js', 'civ_econ.js', 'civ_lang.js', 'civ_nations.js', 'civ_gov.js', 'civ_war.js','civ_events.js','civ_resources.js','civ_sea.js','civ_food.js'].forEach(f => require('../js/' + f));
 const { Civ, Brain } = globalThis, years = +process.argv[2] || 300, seed = +process.argv[3] || 100, N = +process.argv[4] || 4;
 const f = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'js', 'founders.js'), 'utf8').match(/CIV_FOUNDERS = (.*);/s)[1]);
 const w = new Civ.World({ seed, nations: N, brains: Array.from({ length: 14 * N }, (_, i) => Brain.fromJSON(f[i % f.length])) });
